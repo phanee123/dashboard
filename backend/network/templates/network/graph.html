@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>{{ company.name|default:"Business Network" }} — Upstream / Downstream Map</title>
+<script src="https://unpkg.com/cytoscape@3/dist/cytoscape.min.js"></script>
+<style>
+  :root {
+    --bg: #0b1016;
+    --panel: #121922;
+    --border: #243040;
+    --text: #e6edf3;
+    --muted: #8b9bb0;
+    --accent: #d4a62a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    padding: 10px 18px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 { font-size: 18px; margin: 0; }
+  header .tag { color: var(--muted); font-size: 13px; }
+  header .metrics { margin-left: auto; display: flex; gap: 18px; font-size: 13px; color: var(--muted); }
+  header .metrics b { color: var(--text); font-weight: 600; }
+  #layout { display: flex; height: calc(100vh - 47px); }
+  #cy { flex: 1; background: var(--bg); }
+  #side {
+    width: 360px;
+    border-left: 1px solid var(--border);
+    background: var(--panel);
+    padding: 14px;
+    overflow-y: auto;
+  }
+  #side h2 { font-size: 15px; margin: 0 0 6px; }
+  #side .muted { color: var(--muted); font-size: 12px; }
+  .badge {
+    display: inline-block;
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 10px;
+    margin-right: 4px;
+    margin-bottom: 4px;
+  }
+  .b-verified { background: #14532d; color: #86efac; }
+  .b-corroborated { background: #164e63; color: #67e8f9; }
+  .b-inferred { background: #713f12; color: #fcd34d; }
+  .b-possible { background: #450a0a; color: #fca5a5; }
+  .b-foreign { background: #312e81; color: #a5b4fc; }
+  .edge-item {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px;
+    margin-bottom: 8px;
+    font-size: 12.5px;
+  }
+  .edge-item .evid { margin-top: 6px; padding-left: 10px; border-left: 2px solid var(--border); }
+  .edge-item a { color: #7dd3fc; text-decoration: none; }
+  .edge-item a:hover { text-decoration: underline; }
+  #legend {
+    position: absolute;
+    bottom: 14px;
+    left: 14px;
+    background: rgba(18,25,34,0.92);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 11.5px;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+  #legend .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
+  #hops {
+    position: absolute; top: 14px; left: 14px;
+    background: rgba(18,25,34,0.92); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 12px; font-size: 12px; color: var(--muted);
+  }
+  #hops select { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px; }
+  select, input { font-family: inherit; }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{ company.name|default:"No company found — run the seed command" }}</h1>
+  <span class="tag">{% if company.ticker_nse %}NSE: {{ company.ticker_nse }}{% endif %}{% if company.ticker_bse %} · BSE: {{ company.ticker_bse }}{% endif %}{% if company.sector %} · {{ company.sector.name }}{% endif %}</span>
+  <div class="metrics" id="metrics-strip"></div>
+</header>
+<div id="layout">
+  <div id="cy">
+    <div id="hops">
+      Hops from focus:
+      <select id="hops-select">
+        <option value="1">1</option>
+        <option value="2" selected>2</option>
+        <option value="3">3</option>
+      </select>
+    </div>
+    <div id="legend"></div>
+  </div>
+  <div id="side">
+    <h2>Select a node or edge</h2>
+    <p class="muted">Click any company/facility to see its profile and sourced relationships. Click an edge to see the evidence behind that specific claim.</p>
+  </div>
+</div>
+
+<script>
+const COMPANY_ID = {{ company.id|default:"null" }};
+
+const COMPANY_TYPE_COLOR = {
+  public_listed: '#2563eb', private: '#7c3aed', state_owned: '#0d9488',
+  subsidiary: '#1d4ed8', joint_venture: '#ca8a04', captive_facility: '#16a34a',
+  external_facility: '#64748b', government_body: '#334155',
+  market_segment: '#db2777', other: '#6b7280',
+};
+const DIRECTION_COLOR = { upstream: '#22c55e', downstream: '#3b82f6', logistics: '#a855f7', partner: '#eab308' };
+const VERIFICATION_STYLE = {
+  verified: { style: 'solid', opacity: 1.0 }, corroborated: { style: 'solid', opacity: 0.8 },
+  inferred: { style: 'dashed', opacity: 0.7 }, possible: { style: 'dotted', opacity: 0.55 },
+};
+
+function nodeShape(n) {
+  if (n.is_focus_company) return 'star';
+  if (n.company_type === 'market_segment') return 'diamond';
+  if (['captive_facility', 'external_facility', 'government_body'].includes(n.company_type)) return 'round-rectangle';
+  return 'ellipse';
+}
+
+function buildElements(data) {
+  const elements = [];
+  data.nodes.forEach(n => {
+    elements.push({
+      data: { id: 'n' + n.id, label: n.short_name || n.name, raw: n },
+      classes: n.is_focus_company ? 'focus' : '',
+    });
+  });
+  data.edges.forEach(e => {
+    const label = (e.is_foreign ? '🌐 ' : '') + (e.product_or_material || e.relationship_type);
+    elements.push({
+      data: { id: 'e' + e.id, source: 'n' + e.from_company, target: 'n' + e.to_company, label, raw: e },
+    });
+  });
+  return elements;
+}
+
+function computeDistances(nodes, edges, focusId) {
+  const adj = {};
+  nodes.forEach(n => adj[n.id] = []);
+  edges.forEach(e => { adj[e.from_company].push(e.to_company); adj[e.to_company].push(e.from_company); });
+  const dist = { [focusId]: 0 };
+  let frontier = [focusId];
+  while (frontier.length) {
+    const next = [];
+    frontier.forEach(id => (adj[id] || []).forEach(nb => {
+      if (!(nb in dist)) { dist[nb] = dist[id] + 1; next.push(nb); }
+    }));
+    frontier = next;
+  }
+  return dist;
+}
+
+let cy;
+
+function render(data) {
+  const dist = computeDistances(data.nodes, data.edges, data.focus_company_id);
+  const maxDist = Math.max(1, ...Object.values(dist));
+
+  cy = cytoscape({
+    container: document.getElementById('cy'),
+    elements: buildElements(data),
+    style: [
+      { selector: 'node', style: {
+        'background-color': ele => COMPANY_TYPE_COLOR[ele.data('raw').company_type] || '#6b7280',
+        'label': 'data(label)', 'color': '#e6edf3', 'font-size': 10,
+        'text-valign': 'bottom', 'text-margin-y': 6, 'text-wrap': 'wrap', 'text-max-width': 90,
+        'width': ele => ele.data('raw').is_focus_company ? 64 : 42,
+        'height': ele => ele.data('raw').is_focus_company ? 64 : 42,
+        'shape': ele => nodeShape(ele.data('raw')),
+        'border-width': ele => ele.data('raw').is_focus_company ? 3 : 1,
+        'border-color': ele => ele.data('raw').is_focus_company ? '#d4a62a' : '#0b1016',
+      }},
+      { selector: 'edge', style: {
+        'width': ele => ele.data('raw').is_foreign ? 3 : 1.6,
+        'line-color': ele => DIRECTION_COLOR[ele.data('raw').direction] || '#999',
+        'target-arrow-color': ele => DIRECTION_COLOR[ele.data('raw').direction] || '#999',
+        'target-arrow-shape': 'triangle', 'curve-style': 'bezier',
+        'line-style': ele => VERIFICATION_STYLE[ele.data('raw').verification_status]?.style || 'solid',
+        'opacity': ele => VERIFICATION_STYLE[ele.data('raw').verification_status]?.opacity ?? 1,
+        'label': 'data(label)', 'font-size': 8, 'color': '#8b9bb0',
+        'text-rotation': 'autorotate', 'text-background-color': '#0b1016',
+        'text-background-opacity': 0.7, 'text-background-padding': 2,
+      }},
+      { selector: '.highlighted', style: { 'border-color': '#f87171', 'border-width': 4 } },
+    ],
+    layout: { name: 'concentric',
+      concentric: n => (maxDist - (dist[parseInt(n.data('id').slice(1))] ?? maxDist) + 1),
+      levelWidth: () => 1, minNodeSpacing: 60, animate: false,
+    },
+  });
+
+  cy.on('tap', 'node', evt => showNodePanel(evt.target.data('raw'), data));
+  cy.on('tap', 'edge', evt => showEdgePanel(evt.target.data('raw'), data));
+}
+
+function companyName(data, id) { const n = data.nodes.find(x => x.id === id); return n ? (n.short_name || n.name) : ('#' + id); }
+
+function verificationBadge(status) { return `<span class="badge b-${status}">${status}</span>`; }
+
+function edgeHtml(e, data, perspectiveId) {
+  const other = e.from_company === perspectiveId ? e.to_company : e.from_company;
+  const arrow = e.from_company === perspectiveId ? '→' : '←';
+  const evid = (e.evidence_items || []).map(ev => `
+    <div class="evid">
+      <div>${ev.title}</div>
+      <div class="muted">${ev.publisher || ''} ${ev.published_date ? '· ' + ev.published_date : ''}</div>
+      <a href="${ev.url}" target="_blank" rel="noopener">source ↗</a>
+    </div>`).join('');
+  return `
+    <div class="edge-item">
+      <div><b>${arrow} ${companyName(data, other)}</b> <span class="muted">(${e.direction_display})</span></div>
+      <div>${e.relationship_type}${e.product_or_material ? ' — ' + e.product_or_material : ''}</div>
+      ${e.geography ? `<div class="muted">${e.geography}</div>` : ''}
+      <div>${verificationBadge(e.verification_status)}${e.is_foreign ? '<span class="badge b-foreign">cross-border</span>' : ''} <span class="muted">confidence ${e.confidence_score}</span></div>
+      ${e.valid_from ? `<div class="muted">valid from ${e.valid_from}${e.valid_to ? ' to ' + e.valid_to : ' (ongoing)'}</div>` : ''}
+      ${e.notes ? `<div class="muted">${e.notes}</div>` : ''}
+      ${evid}
+    </div>`;
+}
+
+function showNodePanel(n, data) {
+  const edges = data.edges.filter(e => e.from_company === n.id || e.to_company === n.id);
+  const grouped = { upstream: [], downstream: [], logistics: [], partner: [] };
+  edges.forEach(e => grouped[e.direction]?.push(e));
+  let html = `<h2>${n.name}</h2>
+    <p class="muted">${n.company_type_display} ${n.country ? '· ' + n.country : ''}${n.headquarters ? ' · ' + n.headquarters : ''}</p>
+    ${n.sector ? `<p class="muted">Sector: ${n.sector}</p>` : ''}
+    ${n.website ? `<p><a href="${n.website}" target="_blank" rel="noopener" style="color:#7dd3fc">${n.website}</a></p>` : ''}`;
+  for (const [label, items] of Object.entries(grouped)) {
+    if (!items.length) continue;
+    html += `<h3 style="font-size:13px;margin:14px 0 6px;text-transform:capitalize">${label} (${items.length})</h3>`;
+    items.forEach(e => html += edgeHtml(e, data, n.id));
+  }
+  document.getElementById('side').innerHTML = html;
+}
+
+function showEdgePanel(e, data) {
+  document.getElementById('side').innerHTML = `<h2>Relationship evidence</h2>` + edgeHtml(e, data, e.from_company);
+}
+
+function renderMetrics(detail) {
+  const strip = document.getElementById('metrics-strip');
+  const latest = {};
+  (detail.metrics || []).forEach(m => { if (!latest[m.metric_type] || m.observed_date > latest[m.metric_type].observed_date) latest[m.metric_type] = m; });
+  strip.innerHTML = Object.values(latest).map(m => `<span><b>${m.value} ${m.unit}</b> ${m.metric_type_display} <span class="muted">(${m.period_label})</span></span>`).join('');
+}
+
+function renderLegend() {
+  document.getElementById('legend').innerHTML = `
+    <b>Edges</b><br>
+    <span class="dot" style="background:${DIRECTION_COLOR.upstream}"></span>Upstream (supplier)<br>
+    <span class="dot" style="background:${DIRECTION_COLOR.downstream}"></span>Downstream (customer)<br>
+    <span class="dot" style="background:${DIRECTION_COLOR.logistics}"></span>Logistics / infrastructure<br>
+    <span class="dot" style="background:${DIRECTION_COLOR.partner}"></span>Partner / JV / tech tie-up<br>
+    solid = verified/corroborated · dashed = inferred · dotted = possible · 🌐 = crosses a border<br>
+    <b style="margin-top:4px;display:inline-block">Nodes</b><br>
+    ★ focus company · ◆ market segment · ▭ facility (mine/port/rail) · ● company
+  `;
+}
+
+function load(hops) {
+  fetch(`/api/companies/${COMPANY_ID}/network/?hops=${hops}`).then(r => r.json()).then(render);
+  fetch(`/api/companies/${COMPANY_ID}/`).then(r => r.json()).then(renderMetrics);
+}
+
+if (COMPANY_ID) {
+  renderLegend();
+  load(document.getElementById('hops-select').value);
+  document.getElementById('hops-select').addEventListener('change', e => load(e.target.value));
+}
+</script>
+</body>
+</html>

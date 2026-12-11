@@ -1,0 +1,212 @@
+"""
+Core data model for the business network (v1).
+
+Every relationship is treated as a time-bound CLAIM backed by evidence,
+not as an unqualified fact. That is the whole point of the project:
+distinguish what is publicly verified from what is merely plausible.
+
+    Company  ---- RelationshipEdge (from -> to) ---- Company
+                         |
+                      Evidence (1..n sources)
+
+    Company ---- MetricObservation (revenue/employees/market cap/... over time)
+    Company ---- Sector (its own primary industry classification, optional)
+"""
+
+from django.db import models
+
+
+class Sector(models.Model):
+    """An industry classification, e.g. ISIC Rev.4 2410 'Manufacture of basic
+    iron and steel'. Deliberately simple for v1: one code per sector row.
+    Multiple companies can share a sector, which is how the UI will later
+    show "mutually inclusive" sector groupings.
+    """
+
+    name = models.CharField(max_length=200, unique=True)
+    classification_system = models.CharField(
+        max_length=50,
+        default="ISIC Rev.4",
+        help_text="e.g. ISIC Rev.4, NAICS 2022, NIC 2008",
+    )
+    code = models.CharField(max_length=20, blank=True)
+    description = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.classification_system} {self.code})".strip()
+
+
+class Company(models.Model):
+    """A node in the business network.
+
+    Not every node is a legal company: captive mines, ports and rail
+    corridors are modelled here too (as 'facility' / 'government_body'
+    types) because they are real nodes in the upstream/downstream/logistics
+    graph even though they are not independently incorporated.
+    """
+
+    COMPANY_TYPE_CHOICES = [
+        ("public_listed", "Public Listed Company"),
+        ("private", "Private Company"),
+        ("state_owned", "State-Owned Enterprise"),
+        ("subsidiary", "Subsidiary / Business Unit"),
+        ("joint_venture", "Joint Venture"),
+        ("captive_facility", "Captive Facility (mine/colliery owned by the focus company)"),
+        ("external_facility", "External Facility (port/terminal operated by a third party)"),
+        ("government_body", "Government Body / Public Infrastructure"),
+        ("market_segment", "Aggregate Market Segment (not a single legal entity)"),
+        ("other", "Other"),
+    ]
+
+    name = models.CharField(max_length=255)
+    short_name = models.CharField(max_length=100, blank=True)
+    country = models.CharField(max_length=100, blank=True)
+    headquarters = models.CharField(max_length=255, blank=True)
+    sector = models.ForeignKey(
+        Sector, null=True, blank=True, on_delete=models.SET_NULL, related_name="companies"
+    )
+    company_type = models.CharField(max_length=30, choices=COMPANY_TYPE_CHOICES, default="other")
+
+    ticker_bse = models.CharField("BSE code", max_length=20, blank=True)
+    ticker_nse = models.CharField("NSE symbol", max_length=20, blank=True)
+    isin = models.CharField("ISIN", max_length=20, blank=True)
+
+    website = models.URLField(blank=True, max_length=300)
+    description = models.TextField(blank=True)
+
+    is_focus_company = models.BooleanField(
+        default=False,
+        help_text="Marks the company the v1 graph view centers on (Tata Steel).",
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name_plural = "Companies"
+
+    def __str__(self):
+        return self.name
+
+
+class MetricObservation(models.Model):
+    """'Size' is not one number. Each observation is one metric, for one
+    period, from one source - so revenue/employees/capacity/market cap can
+    each evolve independently and keep their own citation.
+    """
+
+    METRIC_TYPE_CHOICES = [
+        ("revenue", "Revenue"),
+        ("ebitda", "EBITDA"),
+        ("employees", "Employees"),
+        ("market_cap", "Market Capitalization"),
+        ("production_volume", "Production Volume"),
+        ("production_capacity", "Production Capacity"),
+        ("other", "Other"),
+    ]
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="metrics")
+    metric_type = models.CharField(max_length=30, choices=METRIC_TYPE_CHOICES)
+    value = models.DecimalField(max_digits=20, decimal_places=2)
+    unit = models.CharField(max_length=50, help_text="e.g. 'INR crore', 'count', 'million tonnes'")
+    period_label = models.CharField(max_length=50, blank=True, help_text="e.g. 'FY2025', 'Q4 FY25'")
+    observed_date = models.DateField(null=True, blank=True)
+    source_name = models.CharField(max_length=255, blank=True)
+    source_url = models.URLField(blank=True, max_length=400)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-observed_date"]
+
+    def __str__(self):
+        return f"{self.company.short_name or self.company.name} - {self.get_metric_type_display()}: {self.value} {self.unit}"
+
+
+class RelationshipEdge(models.Model):
+    """One directed, evidence-backed claim between two nodes.
+
+    `direction` describes the role of this edge in the value chain
+    (relative to the flow of goods/services/money), independent of which
+    node happens to be the current graph focus - this lets multi-hop edges
+    (e.g. an overseas port feeding a domestic port) carry a sensible label
+    on their own.
+    """
+
+    DIRECTION_CHOICES = [
+        ("upstream", "Upstream (Supplier)"),
+        ("downstream", "Downstream (Customer)"),
+        ("logistics", "Logistics / Infrastructure"),
+        ("partner", "Partner / Joint Venture / Technology Tie-up"),
+    ]
+
+    VERIFICATION_CHOICES = [
+        ("verified", "Verified - direct primary evidence"),
+        ("corroborated", "Corroborated - multiple independent sources"),
+        ("inferred", "Inferred - derived from indirect signals"),
+        ("possible", "Possible - weak signal, needs analyst review"),
+    ]
+
+    from_company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="outgoing_edges")
+    to_company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="incoming_edges")
+
+    direction = models.CharField(max_length=20, choices=DIRECTION_CHOICES)
+    relationship_type = models.CharField(
+        max_length=50,
+        help_text="e.g. raw_material_supplier, finished_goods_customer, port_logistics_provider, "
+        "joint_venture_partner, technology_partner, end_market_segment",
+    )
+    product_or_material = models.CharField(max_length=255, blank=True)
+    geography = models.CharField(max_length=255, blank=True, help_text="e.g. 'Queensland, Australia -> Odisha, India'")
+
+    verification_status = models.CharField(max_length=20, choices=VERIFICATION_CHOICES, default="verified")
+    confidence_score = models.PositiveSmallIntegerField(default=100, help_text="0-100")
+    is_foreign = models.BooleanField(default=False, help_text="Crosses an international border")
+
+    valid_from = models.DateField(null=True, blank=True)
+    valid_to = models.DateField(null=True, blank=True, help_text="Leave blank if still ongoing")
+
+    notes = models.TextField(blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["direction", "from_company__name"]
+
+    def __str__(self):
+        return f"{self.from_company} -> {self.to_company} ({self.relationship_type})"
+
+
+class Evidence(models.Model):
+    """One citable source backing a RelationshipEdge. An edge can have
+    several; the more independent sources, the stronger the claim.
+    """
+
+    SOURCE_TYPE_CHOICES = [
+        ("company_filing", "Company Filing / Annual Report"),
+        ("press_release", "Company Press Release"),
+        ("news_article", "News Article"),
+        ("industry_report", "Industry / Trade Body Report"),
+        ("government_record", "Government / Regulatory Record"),
+        ("other", "Other"),
+    ]
+
+    edge = models.ForeignKey(RelationshipEdge, on_delete=models.CASCADE, related_name="evidence_items")
+    source_type = models.CharField(max_length=30, choices=SOURCE_TYPE_CHOICES)
+    title = models.CharField(max_length=500)
+    publisher = models.CharField(max_length=255, blank=True)
+    url = models.URLField(max_length=500)
+    published_date = models.DateField(null=True, blank=True)
+    excerpt = models.TextField(blank=True)
+    retrieved_date = models.DateField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-published_date"]
+        verbose_name_plural = "Evidence"
+
+    def __str__(self):
+        return self.title
