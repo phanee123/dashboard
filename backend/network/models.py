@@ -19,8 +19,8 @@ from django.db import models
 class Sector(models.Model):
     """An industry classification, e.g. ISIC Rev.4 2410 'Manufacture of basic
     iron and steel'. Deliberately simple for v1: one code per sector row.
-    Multiple companies can share a sector, which is how the UI will later
-    show "mutually inclusive" sector groupings.
+    Multiple companies can share a sector - that's how the "peers" feature
+    (CompanyDetailSerializer.get_peers) finds comparable companies.
     """
 
     name = models.CharField(max_length=200, unique=True)
@@ -31,6 +31,9 @@ class Sector(models.Model):
     )
     code = models.CharField(max_length=20, blank=True)
     description = models.TextField(blank=True)
+    # Note: companies sharing a Sector become each other's "peers" in
+    # CompanyDetailSerializer.get_peers() - except any pair already linked
+    # by an ownership RelationshipEdge (a subsidiary isn't a competitor).
 
     class Meta:
         ordering = ["name"]

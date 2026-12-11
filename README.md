@@ -186,6 +186,7 @@ docker compose exec backend python manage.py seed_credit_ratings
 docker compose exec backend python manage.py seed_financial_history
 docker compose exec backend python manage.py seed_edge_quantities
 docker compose exec backend python manage.py seed_possible_customers
+docker compose exec backend python manage.py seed_competitors
 ```
 
 (Use `docker compose exec -T ...` — without `-T`, exec allocates a pseudo-TTY
@@ -234,6 +235,8 @@ backend/
                                             'who'); depends on all three layers above
       seed_possible_customers.py           The inferred/possible tier - see "Inference
                                             methodology" below; depends on seed_tata_steel
+      seed_competitors.py                  Peer/competitor set (JSW, SAIL, JSPL, AM/NS India);
+                                            depends on seed_tata_steel
     templates/network/graph.html            Cytoscape.js graph view
     tests.py
 docker-compose.yml   db + backend services
@@ -299,8 +302,20 @@ In priority order, highest leverage first:
    confidence 18-35 and notes recording both the supporting signal and any
    counter-signal found - this is the "undisclosed supplier" feature from
    the original brief, finally exercised rather than just modelled.
-7. **Competitor/peer set** — JSW Steel, SAIL, ArcelorMittal Nippon Steel
-   India — so `Sector` means "compare against," not just a label.
+7. ~~**Competitor/peer set**~~ — done. JSW Steel, SAIL, Jindal Steel &
+   Power, and AM/NS India now share Tata Steel's "Iron & Steel
+   Manufacturing" sector, each with real revenue/market-cap/capacity
+   figures. `CompanyDetailSerializer.peers` and the UI's "Peers in this
+   sector" table are what actually make that comparable, not just colocated
+   in the same database. The `peers` query deliberately excludes anything
+   already linked to the viewed company by an ownership edge, so Tata
+   Steel's own UK/Netherlands/Thailand/NINL units don't show up as Tata
+   Steel's "competitors" just because they share its sector too. One
+   structural fact fell out of this for free rather than being designed
+   in: AM/NS India's 40% owner is Nippon Steel Corporation - already in
+   this database as Tata Steel's 2002 technology partner - so Nippon Steel
+   is simultaneously a Tata Steel partner and a part-owner of a Tata Steel
+   competitor, and the graph shows exactly that instead of hiding it.
 8. Lower priority but real: legal/regulatory (litigation, mining-lease
    status), ESG/safety (DGMS mine safety data, mandated CSR spend), trade/
    customs shipment data (upgrades the two Australia voyages we have from

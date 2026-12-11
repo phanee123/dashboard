@@ -1,3 +1,4 @@
+from django.db.models import Q
 from rest_framework import serializers
 
 from .models import BoardRole, Company, CreditRating, Evidence, MetricObservation, RelationshipEdge, Sector
@@ -116,15 +117,55 @@ class CreditRatingSerializer(serializers.ModelSerializer):
         ]
 
 
+class PeerSummarySerializer(serializers.ModelSerializer):
+    """Lightweight comparison row for 'other companies in this sector' - not
+    the full detail payload, just enough to put side by side. This is what
+    makes `Sector` a comparison instead of a label: before this, two
+    companies sharing a sector had no way to be seen together.
+    """
+
+    company_type_display = serializers.CharField(source="get_company_type_display", read_only=True)
+    headline_metrics = serializers.SerializerMethodField()
+    headline_rating = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Company
+        fields = ["id", "name", "short_name", "country", "company_type", "company_type_display",
+                  "headline_metrics", "headline_rating"]
+
+    # Group-level (not geographic-segment) figures only, same logic as the header strip.
+    HEADLINE_METRIC_TYPES = ["revenue", "market_cap", "employees", "production_capacity"]
+    HEADLINE_SEGMENTS = ["", "Consolidated", "Standalone"]
+
+    def get_headline_metrics(self, obj):
+        out = {}
+        for mt in self.HEADLINE_METRIC_TYPES:
+            obs = (
+                obj.metrics.filter(metric_type=mt, segment__in=self.HEADLINE_SEGMENTS)
+                .order_by("-observed_date")
+                .first()
+            )
+            if obs:
+                out[mt] = {"value": obs.value, "unit": obs.unit, "period_label": obs.period_label}
+        return out
+
+    def get_headline_rating(self, obj):
+        r = obj.credit_ratings.order_by("-rating_date").first()
+        if not r:
+            return None
+        return {"agency": r.get_agency_display(), "grade": r.grade, "outlook": r.get_outlook_display()}
+
+
 class CompanyDetailSerializer(CompanyNodeSerializer):
     metrics = MetricObservationSerializer(many=True, read_only=True)
     board_roles = serializers.SerializerMethodField()
     credit_ratings = serializers.SerializerMethodField()
+    peers = serializers.SerializerMethodField()
 
     class Meta(CompanyNodeSerializer.Meta):
         fields = CompanyNodeSerializer.Meta.fields + [
             "ticker_bse", "ticker_nse", "isin", "cin", "lei", "description", "metrics", "board_roles",
-            "credit_ratings",
+            "credit_ratings", "peers",
         ]
 
     def get_board_roles(self, obj):
@@ -134,6 +175,24 @@ class CompanyDetailSerializer(CompanyNodeSerializer):
     def get_credit_ratings(self, obj):
         ratings = obj.credit_ratings.order_by("agency", "-rating_date")
         return CreditRatingSerializer(ratings, many=True).data
+
+    def get_peers(self, obj):
+        if not obj.sector_id:
+            return []
+        # A subsidiary/parent isn't a competitor to benchmark against, even if it shares the
+        # same sector - exclude anything directly linked to this company by an ownership edge
+        # (e.g. Tata Steel's own UK/Netherlands/Thailand/NINL units shouldn't appear as Tata
+        # Steel's own "peers").
+        ownership_edges = RelationshipEdge.objects.filter(
+            Q(from_company=obj) | Q(to_company=obj), direction="ownership"
+        )
+        linked_ids = set()
+        for edge in ownership_edges:
+            linked_ids.add(edge.from_company_id)
+            linked_ids.add(edge.to_company_id)
+        linked_ids.discard(obj.id)
+        peers = Company.objects.filter(sector_id=obj.sector_id).exclude(id=obj.id).exclude(id__in=linked_ids)
+        return PeerSummarySerializer(peers, many=True).data
 
 
 class EvidenceSerializer(serializers.ModelSerializer):

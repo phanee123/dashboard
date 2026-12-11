@@ -1,7 +1,7 @@
 from django.test import TestCase
 from django.urls import reverse
 
-from .models import BoardRole, Company, CreditRating, Evidence, Person, RelationshipEdge
+from .models import BoardRole, Company, CreditRating, Evidence, Person, RelationshipEdge, Sector
 
 
 class NetworkApiTests(TestCase):
@@ -84,6 +84,29 @@ class NetworkApiTests(TestCase):
         found = next(e for e in data["edges"] if e["id"] == edge.id)
         self.assertEqual(found["direction"], "ownership")
         self.assertEqual(str(found["stake_percent"]), "33.19")
+
+
+class PeerComparisonTests(TestCase):
+    def setUp(self):
+        self.sector = Sector.objects.create(name="Iron & Steel Manufacturing", code="2410")
+        self.tata_steel = Company.objects.create(name="Tata Steel Limited", sector=self.sector)
+        self.competitor = Company.objects.create(name="JSW Steel Limited", sector=self.sector)
+        self.subsidiary = Company.objects.create(name="Tata Steel UK Limited", sector=self.sector)
+        RelationshipEdge.objects.create(
+            from_company=self.tata_steel, to_company=self.subsidiary, direction="ownership",
+            relationship_type="parent_of", verification_status="verified", confidence_score=90,
+        )
+
+    def test_peers_excludes_own_subsidiary_but_includes_competitor(self):
+        resp = self.client.get(f"/api/companies/{self.tata_steel.id}/")
+        peer_names = {p["name"] for p in resp.json()["peers"]}
+        self.assertIn("JSW Steel Limited", peer_names)
+        self.assertNotIn("Tata Steel UK Limited", peer_names)
+
+    def test_company_with_no_sector_has_no_peers(self):
+        lone = Company.objects.create(name="No Sector Co")
+        resp = self.client.get(f"/api/companies/{lone.id}/")
+        self.assertEqual(resp.json()["peers"], [])
 
 
 class BoardInterlockTests(TestCase):
