@@ -50,6 +50,8 @@ class RelationshipEdgeAdmin(admin.ModelAdmin):
         "direction",
         "relationship_type",
         "stake_percent",
+        "quantity_value",
+        "quantity_unit",
         "verification_status",
         "confidence_score",
         "is_foreign",

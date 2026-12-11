@@ -61,6 +61,17 @@ class NetworkApiTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertGreaterEqual(len(resp.json()), 4)
 
+    def test_supply_chain_edge_carries_quantity(self):
+        self.edge_supplier.quantity_value = "9.5"
+        self.edge_supplier.quantity_unit = "million tonnes/year"
+        self.edge_supplier.quantity_period = "FY2024-25"
+        self.edge_supplier.save()
+        resp = self.client.get(f"/api/companies/{self.focus.id}/network/?hops=1")
+        data = resp.json()
+        found = next(e for e in data["edges"] if e["id"] == self.edge_supplier.id)
+        self.assertEqual(str(found["quantity_value"]), "9.500")
+        self.assertEqual(found["quantity_unit"], "million tonnes/year")
+
     def test_ownership_edge_carries_stake_percent(self):
         parent = Company.objects.create(name="Parent Co", company_type="private")
         edge = RelationshipEdge.objects.create(

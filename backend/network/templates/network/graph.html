@@ -233,6 +233,7 @@ function edgeHtml(e, data, perspectiveId) {
       <div><b>${arrow} ${companyName(data, other)}</b> <span class="muted">(${e.direction_display})</span></div>
       <div>${e.relationship_type}${e.product_or_material ? ' — ' + e.product_or_material : ''}</div>
       ${e.stake_percent ? `<div class="muted">Stake: ${e.stake_percent}%</div>` : ''}
+      ${e.quantity_value != null ? `<div><b>${e.quantity_value}</b> ${e.quantity_unit}${e.quantity_period ? ' <span class="muted">(' + e.quantity_period + ')</span>' : ''}</div>` : ''}
       ${e.geography ? `<div class="muted">${e.geography}</div>` : ''}
       <div>${verificationBadge(e.verification_status)}${e.is_foreign ? '<span class="badge b-foreign">cross-border</span>' : ''} <span class="muted">confidence ${e.confidence_score}</span></div>
       ${e.valid_from ? `<div class="muted">valid from ${e.valid_from}${e.valid_to ? ' to ' + e.valid_to : ' (ongoing)'}</div>` : ''}

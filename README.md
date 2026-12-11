@@ -52,7 +52,8 @@ Sector --------- Company ------ MetricObservation (metric_type, segment, value, 
                     |    \  \  CreditRating (agency, grade, outlook, previous_grade, rating_date)
                     |     \  BoardRole (person, role, title, is_current, tenure) --- Person
               RelationshipEdge (direction, type, product, verification_status,
-                                 confidence_score, is_foreign, stake_percent, valid_from/to)
+                                 confidence_score, is_foreign, stake_percent,
+                                 quantity_value/unit/period, valid_from/to)
                     |
                  Evidence (source_type, title, publisher, url, published_date)
 ```
@@ -128,6 +129,7 @@ docker compose exec backend python manage.py seed_ownership_structure
 docker compose exec backend python manage.py seed_related_party_transactions
 docker compose exec backend python manage.py seed_credit_ratings
 docker compose exec backend python manage.py seed_financial_history
+docker compose exec backend python manage.py seed_edge_quantities
 ```
 
 (Use `docker compose exec -T ...` — without `-T`, exec allocates a pseudo-TTY
@@ -172,6 +174,8 @@ backend/
                                             (depends on seed_tata_steel)
       seed_financial_history.py            Multi-year standalone/consolidated/segment
                                             financials (depends on seed_tata_steel)
+      seed_edge_quantities.py              Quantifies existing edges ('how much', not just
+                                            'who'); depends on all three layers above
     templates/network/graph.html            Cytoscape.js graph view
     tests.py
 docker-compose.yml   db + backend services
@@ -219,9 +223,17 @@ In priority order, highest leverage first:
    EBITDA **loss** (-£107m) while Netherlands and India were profitable the
    same half-year - a single blended group EBITDA figure would have hidden
    that.
-5. **Edge quantification** — `stake_percent` exists for ownership edges now;
-   supply-chain edges still have no $ value or % of revenue/volume, which is
-   the difference between "who" and "how much."
+5. ~~**Edge quantification**~~ — done. `RelationshipEdge` gained
+   `quantity_value`/`quantity_unit`/`quantity_period`. Eight edges are now
+   quantified: Noamundi's exact 9.5 MTPA output (of 19 MTPA capacity),
+   West Bokaro/Jharia's 21% coal share, NMDC's 0.8 Mt one-off purchase,
+   the two actual Capesize voyage tonnages, the RPT 0.14% sale-of-goods
+   figure, and the brand-royalty ₹200cr group cap. Left deliberately
+   **unquantified**, on purpose: the named auto-OEM customer edges and the
+   five end-market-segment edges - Tata Steel's public disclosure doesn't
+   break sales down by customer or segment mix, and this project isn't
+   going to invent a number to fill that gap. That absence is itself a
+   finding about the ceiling of public-data-only "airtightness."
 6. **The actual inferred/possible tier** — every edge today is `verified`.
    Adding `inferred`/`possible` candidate edges (product/geography/capacity
    matching, or wider news scraping for named-but-unconfirmed deals) is the

@@ -237,6 +237,22 @@ class RelationshipEdge(models.Model):
         help_text="For direction=ownership: from_company's % stake in to_company. Leave blank when "
         "not precisely disclosed rather than guessing.",
     )
+    quantity_value = models.DecimalField(
+        max_digits=18, decimal_places=3, null=True, blank=True,
+        help_text="The 'how much' for non-ownership edges: a volume, a rupee value, or a % share - "
+        "whatever the source actually discloses. Pair with quantity_unit to say what it means. "
+        "Leave blank rather than estimate a figure the source doesn't give.",
+    )
+    quantity_unit = models.CharField(
+        max_length=200, blank=True,
+        help_text="e.g. '% of India-operations coal requirement', 'million tonnes/year actual "
+        "output', 'metric tons (single voyage)', '% of turnover (RPT disclosure)'",
+    )
+    quantity_period = models.CharField(
+        max_length=50, blank=True,
+        help_text="When quantity_value was measured, e.g. 'FY2024-25', '2014', 'single voyage, Jul 2023' "
+        "- may be narrower than valid_from/valid_to, which cover the whole relationship.",
+    )
 
     valid_from = models.DateField(null=True, blank=True)
     valid_to = models.DateField(null=True, blank=True, help_text="Leave blank if still ongoing")
