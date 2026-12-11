@@ -96,6 +96,61 @@ EUR million, not force-converted to INR crore).
   Steel and Tata Motors, which the app surfaces automatically, not by
   hand-coding a Tata-Steel-to-Tata-Motors edge.
 
+## Inference methodology (the `inferred`/`possible` tier)
+
+Every edge through layer 5 was `verified`. Layer 7 (`seed_possible_customers.py`)
+adds the first non-verified edges - the "potential and possible unrevealed
+suppliers [or customers]" from the original brief. The method is a simple,
+auditable rule, not a model:
+
+A candidate edge gets proposed when **(1)** it's a real, named, large,
+publicly-identifiable company, **(2)** it operates in a product category
+Tata Steel's own "Key Market Segments" page names as a served segment, and
+**(3)** no direct source found anywhere in this project's research names
+Tata Steel as its supplier - if one had, the edge would already be
+`verified` somewhere else, not sitting here.
+
+`verification_status` is then set by signal strength, not by how
+interesting the candidate is:
+
+- **`inferred`** (stronger): sector fit *plus* a second, independent signal.
+  Voltas gets `inferred` because it's part of the Tata Group - the same
+  kind of affiliation already verified elsewhere via RPTs and board
+  interlocks - on top of fitting Tata Steel's "General Engineering -
+  appliances" segment. That edge's notes also record a fact that cuts the
+  other way: Voltas doesn't appear among Tata Steel's disclosed RPT
+  counterparties, which argues against a *material* relationship even
+  though it doesn't rule out an immaterial one.
+- **`possible`** (weaker): sector fit only, or a second signal that
+  actually argues *against* the claim. Maruti Suzuki is `possible` even
+  though it's India's largest car maker and a plain fit for Tata Steel's
+  "Automotive" segment, because research for this layer surfaced a real
+  counter-signal: premium automotive steel for Indian OEMs is reportedly
+  often imported from Japan/Korea rather than sourced domestically, and
+  Maruti's Japanese parent (Suzuki) gives it a plausible route to exactly
+  that instead. The counter-signal is kept in the notes rather than
+  dropped - hiding it would make the claim look stronger than it is.
+
+Confidence scores for this tier sit at 18-35, far below the 70-100 range
+used for verified/corroborated edges - "fits the sector" is a materially
+weaker claim than "a primary source names this counterparty", and the
+score should say so. Evidence attached to these edges supports the
+*signals* (the candidate's scale or group affiliation; Tata Steel's own
+segment disclosure) - there is no evidence of the relationship itself,
+because that's the entire point of the tier.
+
+**Deliberately not done:** quantifying these edges (no `quantity_value`),
+and proposing candidates for the named auto-OEM or market-segment edges
+that are already `verified` - the method only fires where no verified
+answer already exists. The four candidates seeded (Voltas, Maruti Suzuki,
+Confidence Petroleum India, Escorts Kubota) are a demonstration of the
+method on both sides of the inferred/possible line, not an exhaustive scan.
+
+In the graph UI, these edges render dashed (`inferred`) or dotted
+(`possible`) at reduced opacity - styling that existed since v1 but had
+nothing to render until this layer - and clicking one shows an explicit
+"not confirmed" banner above the relationship details, not just a color.
+
 ## Running it
 
 Requires Docker (already installed/running if you're reading this on the dev
@@ -130,6 +185,7 @@ docker compose exec backend python manage.py seed_related_party_transactions
 docker compose exec backend python manage.py seed_credit_ratings
 docker compose exec backend python manage.py seed_financial_history
 docker compose exec backend python manage.py seed_edge_quantities
+docker compose exec backend python manage.py seed_possible_customers
 ```
 
 (Use `docker compose exec -T ...` — without `-T`, exec allocates a pseudo-TTY
@@ -176,6 +232,8 @@ backend/
                                             financials (depends on seed_tata_steel)
       seed_edge_quantities.py              Quantifies existing edges ('how much', not just
                                             'who'); depends on all three layers above
+      seed_possible_customers.py           The inferred/possible tier - see "Inference
+                                            methodology" below; depends on seed_tata_steel
     templates/network/graph.html            Cytoscape.js graph view
     tests.py
 docker-compose.yml   db + backend services
@@ -234,11 +292,13 @@ In priority order, highest leverage first:
    break sales down by customer or segment mix, and this project isn't
    going to invent a number to fill that gap. That absence is itself a
    finding about the ceiling of public-data-only "airtightness."
-6. **The actual inferred/possible tier** — every edge today is `verified`.
-   Adding `inferred`/`possible` candidate edges (product/geography/capacity
-   matching, or wider news scraping for named-but-unconfirmed deals) is the
-   "undisclosed supplier" feature from the original brief, and needs a real
-   scoring methodology, not just more verified nodes.
+6. ~~**The actual inferred/possible tier**~~ — done. See "Inference
+   methodology" above. Four candidates seeded (one `inferred`: Voltas, via
+   Tata Group affiliation; three `possible`: Maruti Suzuki, Confidence
+   Petroleum India, Escorts Kubota, via sector fit alone), each with
+   confidence 18-35 and notes recording both the supporting signal and any
+   counter-signal found - this is the "undisclosed supplier" feature from
+   the original brief, finally exercised rather than just modelled.
 7. **Competitor/peer set** — JSW Steel, SAIL, ArcelorMittal Nippon Steel
    India — so `Sector` means "compare against," not just a label.
 8. Lower priority but real: legal/regulatory (litigation, mining-lease

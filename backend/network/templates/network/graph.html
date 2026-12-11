@@ -219,6 +219,22 @@ function companyName(data, id) { const n = data.nodes.find(x => x.id === id); re
 
 function verificationBadge(status) { return `<span class="badge b-${status}">${status}</span>`; }
 
+function unconfirmedBanner(status) {
+  if (status === 'inferred') {
+    return `<div class="edge-item" style="border-color:#713f12;background:rgba(113,63,18,0.25)">
+      ⚠ <b>Not confirmed.</b> No direct source names this relationship. Shown because of indirect
+      signals stated below (e.g. sector fit, group affiliation) - treat as a lead to verify, not a fact.
+    </div>`;
+  }
+  if (status === 'possible') {
+    return `<div class="edge-item" style="border-color:#450a0a;background:rgba(69,10,10,0.25)">
+      ⚠ <b>Not confirmed - weak signal.</b> No direct source names this relationship, and the
+      supporting signal is weaker than for an "inferred" edge. Needs analyst review before relying on it.
+    </div>`;
+  }
+  return '';
+}
+
 function edgeHtml(e, data, perspectiveId) {
   const other = e.from_company === perspectiveId ? e.to_company : e.from_company;
   const arrow = e.from_company === perspectiveId ? '→' : '←';
@@ -229,6 +245,7 @@ function edgeHtml(e, data, perspectiveId) {
       <a href="${ev.url}" target="_blank" rel="noopener">source ↗</a>
     </div>`).join('');
   return `
+    ${unconfirmedBanner(e.verification_status)}
     <div class="edge-item">
       <div><b>${arrow} ${companyName(data, other)}</b> <span class="muted">(${e.direction_display})</span></div>
       <div>${e.relationship_type}${e.product_or_material ? ' — ' + e.product_or_material : ''}</div>
@@ -345,7 +362,7 @@ function renderLegend() {
     <span class="dot" style="background:${DIRECTION_COLOR.logistics}"></span>Logistics / infrastructure<br>
     <span class="dot" style="background:${DIRECTION_COLOR.partner}"></span>Partner / JV / tech tie-up<br>
     <span class="dot" style="background:${DIRECTION_COLOR.ownership}"></span>Ownership / shareholding<br>
-    solid = verified/corroborated · dashed = inferred · dotted = possible · 🌐 = crosses a border<br>
+    solid = verified/corroborated · <b>dashed = inferred (unconfirmed)</b> · <b>dotted = possible (unconfirmed, weak)</b> · 🌐 = crosses a border<br>
     <b style="margin-top:4px;display:inline-block">Nodes</b><br>
     ★ focus company · ◆ market segment · ▭ facility (mine/port/rail) · ● company<br>
     Click a company for its profile; shared current directors across companies show as 🔗 links.

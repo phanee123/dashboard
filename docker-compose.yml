@@ -46,6 +46,7 @@ services:
              python manage.py seed_credit_ratings &&
              python manage.py seed_financial_history &&
              python manage.py seed_edge_quantities &&
+             python manage.py seed_possible_customers &&
              python manage.py runserver 0.0.0.0:8000"
 
 volumes:
