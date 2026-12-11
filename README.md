@@ -117,7 +117,11 @@ by name, in dependency order):
 ```powershell
 docker compose exec backend python manage.py seed_tata_steel
 docker compose exec backend python manage.py seed_ownership_structure
+docker compose exec backend python manage.py seed_related_party_transactions
 ```
+
+(Use `docker compose exec -T ...` — without `-T`, exec allocates a pseudo-TTY
+that has produced garbled/truncated output from this shell in this setup.)
 
 To run the test suite:
 
@@ -150,8 +154,10 @@ backend/
     serializers.py / views.py / urls.py    REST API (+ BFS network traversal,
                        + board-interlock lookup)
     management/commands/
-      seed_tata_steel.py           Core supply-chain/logistics dataset
-      seed_ownership_structure.py  Ownership tree + board/KMP (depends on the above)
+      seed_tata_steel.py                   Core supply-chain/logistics dataset
+      seed_ownership_structure.py          Ownership tree + board/KMP (depends on the above)
+      seed_related_party_transactions.py   RPT-disclosed edges + board-data corrections
+                                            (depends on both of the above)
     templates/network/graph.html            Cytoscape.js graph view
     tests.py
 docker-compose.yml   db + backend services
@@ -171,11 +177,16 @@ In priority order, highest leverage first:
    Tata Trusts → Shapoorji Pallonji → Tata Sons → Tata Steel ownership chain
    (plus the reverse 3.06% cross-holding), subsidiaries (NINL, Nederland, UK,
    Thailand), and current board/KMP with the board-interlock lookup.
-2. **Related-party transactions** — SEBI LODR Regulation 23 mandates
-   disclosure, with actual ₹ values, to the exchanges. Upgrades existing
-   edges from "a press release described one shipment" to "an audited
-   disclosure with a transaction value," and surfaces new intra-Tata-group
-   edges we don't have yet. Next up.
+2. ~~**Related-party transactions**~~ — done. SEBI LODR Regulation 23
+   disclosures surfaced TM International Logistics (a 2002 JV with Japan's
+   NYK and Germany's IQ Martrade, now 74%-owned after an August 2026
+   buyout), Tata International Singapore (a named RPT counterparty for
+   export sales), Tata Steel Foundation (the CSR subsidiary, with real
+   spend figures), and the Tata brand royalty arrangement with Tata Sons.
+   Also corrected two board-data approximations from layer 1 (Chandrasekaran's
+   exact appointment date/DIN; added Noel Tata's own Tata Steel directorship,
+   which he's now retiring from) and added a second live interlock
+   (Narendran now also chairs Tata International).
 3. **Credit rating rationale** — CRISIL/ICRA/CARE/India Ratings publish free
    multi-page rationale PDFs on every rating action, explicitly discussing
    customer/supplier concentration and liquidity risk.
