@@ -136,6 +136,54 @@ class MetricObservation(models.Model):
         return f"{self.company.short_name or self.company.name} - {self.get_metric_type_display()}: {self.value} {self.unit}"
 
 
+class CreditRating(models.Model):
+    """A dated rating action from one agency. Kept separate from
+    MetricObservation because a rating grade ('AA+', 'Baa2') is ordinal/
+    categorical, not numeric - but the intent is the same: one observation,
+    one period, one source, so the rating history (and agencies disagreeing
+    with each other) stays visible instead of collapsing to one number.
+    """
+
+    AGENCY_CHOICES = [
+        ("crisil", "CRISIL Ratings"),
+        ("icra", "ICRA"),
+        ("care", "CARE Ratings"),
+        ("india_ratings", "India Ratings (Fitch Group)"),
+        ("moodys", "Moody's Ratings"),
+        ("sp_global", "S&P Global Ratings"),
+        ("fitch", "Fitch Ratings"),
+        ("other", "Other"),
+    ]
+    OUTLOOK_CHOICES = [
+        ("stable", "Stable"),
+        ("positive", "Positive"),
+        ("negative", "Negative"),
+        ("rating_watch", "Rating Watch"),
+    ]
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="credit_ratings")
+    agency = models.CharField(max_length=30, choices=AGENCY_CHOICES)
+    rating_type = models.CharField(
+        max_length=150, blank=True,
+        help_text="e.g. 'Long-term bank facilities', 'Issuer rating', 'Debt instrument rating'",
+    )
+    grade = models.CharField(max_length=20, help_text="e.g. 'AA+', 'Baa2', 'AAA', 'A1+'")
+    outlook = models.CharField(max_length=20, blank=True, choices=OUTLOOK_CHOICES)
+    rating_date = models.DateField(null=True, blank=True)
+    previous_grade = models.CharField(max_length=20, blank=True)
+    previous_outlook = models.CharField(max_length=20, blank=True)
+    rationale_excerpt = models.TextField(blank=True)
+    source_name = models.CharField(max_length=255, blank=True)
+    source_url = models.URLField(max_length=500, blank=True)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-rating_date"]
+
+    def __str__(self):
+        return f"{self.company} - {self.get_agency_display()} {self.grade} ({self.outlook or 'n/a'})"
+
+
 class RelationshipEdge(models.Model):
     """One directed, evidence-backed claim between two nodes.
 

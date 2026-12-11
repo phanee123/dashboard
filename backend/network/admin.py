@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import BoardRole, Company, Evidence, MetricObservation, Person, RelationshipEdge, Sector
+from .models import BoardRole, Company, CreditRating, Evidence, MetricObservation, Person, RelationshipEdge, Sector
 
 
 class EvidenceInline(admin.TabularInline):
@@ -22,6 +22,12 @@ class BoardRoleInline(admin.TabularInline):
     autocomplete_fields = ("person",)
 
 
+class CreditRatingInline(admin.TabularInline):
+    model = CreditRating
+    extra = 0
+    fields = ("agency", "rating_type", "grade", "outlook", "rating_date", "previous_grade", "source_url")
+
+
 @admin.register(Sector)
 class SectorAdmin(admin.ModelAdmin):
     list_display = ("name", "classification_system", "code")
@@ -33,7 +39,7 @@ class CompanyAdmin(admin.ModelAdmin):
     list_display = ("name", "company_type", "country", "sector", "cin", "is_focus_company")
     list_filter = ("company_type", "country", "sector", "is_focus_company")
     search_fields = ("name", "short_name", "ticker_bse", "ticker_nse", "isin", "cin", "lei")
-    inlines = [MetricObservationInline, BoardRoleInline]
+    inlines = [MetricObservationInline, BoardRoleInline, CreditRatingInline]
 
 
 @admin.register(RelationshipEdge)
@@ -73,3 +79,11 @@ class BoardRoleAdmin(admin.ModelAdmin):
     list_filter = ("role", "is_current")
     search_fields = ("person__name", "company__name", "title_text")
     autocomplete_fields = ("person", "company")
+
+
+@admin.register(CreditRating)
+class CreditRatingAdmin(admin.ModelAdmin):
+    list_display = ("company", "agency", "rating_type", "grade", "outlook", "rating_date")
+    list_filter = ("agency", "outlook")
+    search_fields = ("company__name", "grade", "rating_type")
+    autocomplete_fields = ("company",)

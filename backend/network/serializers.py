@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import BoardRole, Company, Evidence, MetricObservation, RelationshipEdge, Sector
+from .models import BoardRole, Company, CreditRating, Evidence, MetricObservation, RelationshipEdge, Sector
 
 
 class SectorSerializer(serializers.ModelSerializer):
@@ -91,18 +91,48 @@ class BoardRoleSerializer(serializers.ModelSerializer):
         ]
 
 
+class CreditRatingSerializer(serializers.ModelSerializer):
+    agency_display = serializers.CharField(source="get_agency_display", read_only=True)
+    outlook_display = serializers.CharField(source="get_outlook_display", read_only=True)
+
+    class Meta:
+        model = CreditRating
+        fields = [
+            "id",
+            "agency",
+            "agency_display",
+            "rating_type",
+            "grade",
+            "outlook",
+            "outlook_display",
+            "rating_date",
+            "previous_grade",
+            "previous_outlook",
+            "rationale_excerpt",
+            "source_name",
+            "source_url",
+            "notes",
+        ]
+
+
 class CompanyDetailSerializer(CompanyNodeSerializer):
     metrics = MetricObservationSerializer(many=True, read_only=True)
     board_roles = serializers.SerializerMethodField()
+    credit_ratings = serializers.SerializerMethodField()
 
     class Meta(CompanyNodeSerializer.Meta):
         fields = CompanyNodeSerializer.Meta.fields + [
             "ticker_bse", "ticker_nse", "isin", "cin", "lei", "description", "metrics", "board_roles",
+            "credit_ratings",
         ]
 
     def get_board_roles(self, obj):
         roles = obj.board_roles.select_related("person").order_by("-is_current", "role")
         return BoardRoleSerializer(roles, many=True).data
+
+    def get_credit_ratings(self, obj):
+        ratings = obj.credit_ratings.order_by("agency", "-rating_date")
+        return CreditRatingSerializer(ratings, many=True).data
 
 
 class EvidenceSerializer(serializers.ModelSerializer):

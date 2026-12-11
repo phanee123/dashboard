@@ -259,6 +259,25 @@ function boardRolesHtml(detail) {
   return html;
 }
 
+function creditRatingsHtml(detail) {
+  const ratings = detail.credit_ratings || [];
+  if (!ratings.length) return '';
+  let html = `<h3 style="font-size:13px;margin:14px 0 6px;">Credit ratings</h3>`;
+  ratings.forEach(r => {
+    const change = r.previous_grade ? `<div class="muted">was ${r.previous_grade}${r.previous_outlook ? ' (' + r.previous_outlook_display + ')' : ''}</div>` : '';
+    html += `
+    <div class="edge-item">
+      <div><b>${r.agency_display}</b> — ${r.grade}${r.outlook_display ? ' (' + r.outlook_display + ')' : ''}</div>
+      <div class="muted">${r.rating_type || ''}${r.rating_date ? ' · ' + r.rating_date : ''}</div>
+      ${change}
+      ${r.rationale_excerpt ? `<div class="muted">"${r.rationale_excerpt}"</div>` : ''}
+      ${r.notes ? `<div class="muted">${r.notes}</div>` : ''}
+      ${r.source_url ? `<a href="${r.source_url}" target="_blank" rel="noopener">source ↗</a>` : ''}
+    </div>`;
+  });
+  return html;
+}
+
 function showNodePanel(n, data) {
   const edges = data.edges.filter(e => e.from_company === n.id || e.to_company === n.id);
   const grouped = { ownership: [], upstream: [], downstream: [], logistics: [], partner: [] };
@@ -280,7 +299,7 @@ function showNodePanel(n, data) {
     if (!extra) return; // user already clicked something else
     const idLine = [detail.cin ? `CIN ${detail.cin}` : '', detail.lei ? `LEI ${detail.lei}` : '']
       .filter(Boolean).join(' · ');
-    extra.outerHTML = (idLine ? `<p class="muted">${idLine}</p>` : '') + boardRolesHtml(detail);
+    extra.outerHTML = (idLine ? `<p class="muted">${idLine}</p>` : '') + creditRatingsHtml(detail) + boardRolesHtml(detail);
   });
 }
 

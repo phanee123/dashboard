@@ -47,9 +47,10 @@ Every relationship is a **claim**, not a fact, and carries its own evidence:
 
 ```
 Sector --------- Company ------ MetricObservation (revenue/employees/market cap/...)
-                    |  \  \
-                    |   \  \
-                    |    \  BoardRole (person, role, title, is_current, tenure) --- Person
+                    |  \  \  \
+                    |   \  \  \
+                    |    \  \  CreditRating (agency, grade, outlook, previous_grade, rating_date)
+                    |     \  BoardRole (person, role, title, is_current, tenure) --- Person
               RelationshipEdge (direction, type, product, verification_status,
                                  confidence_score, is_foreign, stake_percent, valid_from/to)
                     |
@@ -118,6 +119,7 @@ by name, in dependency order):
 docker compose exec backend python manage.py seed_tata_steel
 docker compose exec backend python manage.py seed_ownership_structure
 docker compose exec backend python manage.py seed_related_party_transactions
+docker compose exec backend python manage.py seed_credit_ratings
 ```
 
 (Use `docker compose exec -T ...` — without `-T`, exec allocates a pseudo-TTY
@@ -158,6 +160,8 @@ backend/
       seed_ownership_structure.py          Ownership tree + board/KMP (depends on the above)
       seed_related_party_transactions.py   RPT-disclosed edges + board-data corrections
                                             (depends on both of the above)
+      seed_credit_ratings.py               Five rating agencies' actions on Tata Steel
+                                            (depends on seed_tata_steel)
     templates/network/graph.html            Cytoscape.js graph view
     tests.py
 docker-compose.yml   db + backend services
@@ -187,9 +191,15 @@ In priority order, highest leverage first:
    exact appointment date/DIN; added Noel Tata's own Tata Steel directorship,
    which he's now retiring from) and added a second live interlock
    (Narendran now also chairs Tata International).
-3. **Credit rating rationale** — CRISIL/ICRA/CARE/India Ratings publish free
-   multi-page rationale PDFs on every rating action, explicitly discussing
-   customer/supplier concentration and liquidity risk.
+3. ~~**Credit rating rationale**~~ — done. Five agencies now on record for
+   Tata Steel: CARE (AA+ Stable, domestic), ICRA (A1+ short-term, with an
+   explicit note on Tata Sons parental support), Moody's (Baa2 Stable,
+   international), India Ratings/Fitch (AAA Stable, domestic - the
+   strongest grade of the five), S&P Global (BBB Stable, international).
+   The domestic-vs-international split (AAA/AA+ vs Baa2/BBB) is kept as a
+   real, informative disagreement between scales rather than collapsed into
+   one number, and two agencies' own rationale text cites likely Tata Sons
+   support as a ratings factor - tying straight back to the ownership layer.
 4. **Multi-period, segment-level financials** — standalone + consolidated,
    several years, India/Netherlands/UK segments broken out, instead of
    today's single-point `MetricObservation`s.

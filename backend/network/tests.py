@@ -1,7 +1,7 @@
 from django.test import TestCase
 from django.urls import reverse
 
-from .models import BoardRole, Company, Evidence, Person, RelationshipEdge
+from .models import BoardRole, Company, CreditRating, Evidence, Person, RelationshipEdge
 
 
 class NetworkApiTests(TestCase):
@@ -108,3 +108,24 @@ class BoardInterlockTests(TestCase):
         roles = resp.json()["board_roles"]
         current_roles = [r for r in roles if r["is_current"]]
         self.assertEqual(len(current_roles[0]["also_serves_at"]), 0)
+
+
+class CreditRatingTests(TestCase):
+    def test_multiple_agencies_can_disagree_on_the_same_company(self):
+        company = Company.objects.create(name="Rated Co")
+        CreditRating.objects.create(
+            company=company, agency="care", rating_type="Long-term bank facilities",
+            grade="AA+", outlook="stable", previous_grade="AA", previous_outlook="negative",
+        )
+        CreditRating.objects.create(
+            company=company, agency="sp_global", rating_type="Issuer credit rating",
+            grade="BBB", outlook="stable",
+        )
+        resp = self.client.get(f"/api/companies/{company.id}/")
+        self.assertEqual(resp.status_code, 200)
+        ratings = resp.json()["credit_ratings"]
+        self.assertEqual(len(ratings), 2)
+        grades = {r["agency"]: r["grade"] for r in ratings}
+        self.assertEqual(grades, {"care": "AA+", "sp_global": "BBB"})
+        care_rating = next(r for r in ratings if r["agency"] == "care")
+        self.assertEqual(care_rating["previous_grade"], "AA")
