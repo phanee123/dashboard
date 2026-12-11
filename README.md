@@ -46,7 +46,7 @@ multi-user requirement.
 Every relationship is a **claim**, not a fact, and carries its own evidence:
 
 ```
-Sector --------- Company ------ MetricObservation (revenue/employees/market cap/...)
+Sector --------- Company ------ MetricObservation (metric_type, segment, value, unit, period_label)
                     |  \  \  \
                     |   \  \  \
                     |    \  \  CreditRating (agency, grade, outlook, previous_grade, rating_date)
@@ -56,6 +56,13 @@ Sector --------- Company ------ MetricObservation (revenue/employees/market cap/
                     |
                  Evidence (source_type, title, publisher, url, published_date)
 ```
+
+`MetricObservation.segment` (e.g. `"Standalone"`, `"Consolidated"`,
+`"Consolidated: India"`, `"Consolidated: UK"`) lets the same `metric_type`
+(revenue, EBITDA, ...) carry several simultaneous, non-comparable values for
+the same period - and `unit` is free text precisely so a segment can report
+in its own currency (Tata Steel's UK/Netherlands figures are seeded in GBP/
+EUR million, not force-converted to INR crore).
 
 - `verification_status`: `verified` (direct primary evidence) · `corroborated`
   (multiple independent sources) · `inferred` (derived from indirect signals)
@@ -120,6 +127,7 @@ docker compose exec backend python manage.py seed_tata_steel
 docker compose exec backend python manage.py seed_ownership_structure
 docker compose exec backend python manage.py seed_related_party_transactions
 docker compose exec backend python manage.py seed_credit_ratings
+docker compose exec backend python manage.py seed_financial_history
 ```
 
 (Use `docker compose exec -T ...` — without `-T`, exec allocates a pseudo-TTY
@@ -162,6 +170,8 @@ backend/
                                             (depends on both of the above)
       seed_credit_ratings.py               Five rating agencies' actions on Tata Steel
                                             (depends on seed_tata_steel)
+      seed_financial_history.py            Multi-year standalone/consolidated/segment
+                                            financials (depends on seed_tata_steel)
     templates/network/graph.html            Cytoscape.js graph view
     tests.py
 docker-compose.yml   db + backend services
@@ -200,9 +210,15 @@ In priority order, highest leverage first:
    real, informative disagreement between scales rather than collapsed into
    one number, and two agencies' own rationale text cites likely Tata Sons
    support as a ratings factor - tying straight back to the ownership layer.
-4. **Multi-period, segment-level financials** — standalone + consolidated,
-   several years, India/Netherlands/UK segments broken out, instead of
-   today's single-point `MetricObservation`s.
+4. ~~**Multi-period, segment-level financials**~~ — done. `MetricObservation`
+   gained a `segment` field; Tata Steel now has a 3-year standalone/
+   consolidated revenue series, a 4-year consolidated EBITDA series (FY23
+   dip, FY26 recovery), net worth/net debt, and geographic-segment revenue
+   and EBITDA for India/Netherlands/UK/South-East Asia/NINL. Kept as a real
+   number rather than smoothed over: in H1 FY2025-26 the UK segment ran an
+   EBITDA **loss** (-£107m) while Netherlands and India were profitable the
+   same half-year - a single blended group EBITDA figure would have hidden
+   that.
 5. **Edge quantification** — `stake_percent` exists for ownership edges now;
    supply-chain edges still have no $ value or % of revenue/volume, which is
    the difference between "who" and "how much."

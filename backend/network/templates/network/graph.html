@@ -299,7 +299,7 @@ function showNodePanel(n, data) {
     if (!extra) return; // user already clicked something else
     const idLine = [detail.cin ? `CIN ${detail.cin}` : '', detail.lei ? `LEI ${detail.lei}` : '']
       .filter(Boolean).join(' · ');
-    extra.outerHTML = (idLine ? `<p class="muted">${idLine}</p>` : '') + creditRatingsHtml(detail) + boardRolesHtml(detail);
+    extra.outerHTML = (idLine ? `<p class="muted">${idLine}</p>` : '') + metricsHtml(detail) + creditRatingsHtml(detail) + boardRolesHtml(detail);
   });
 }
 
@@ -308,10 +308,32 @@ function showEdgePanel(e, data) {
 }
 
 function renderMetrics(detail) {
+  // Headline strip: group-level figures only (blank/'Consolidated' segment),
+  // so a per-segment breakdown doesn't crowd out the one-line summary.
   const strip = document.getElementById('metrics-strip');
+  const groupLevel = (detail.metrics || []).filter(m => !m.segment || m.segment === 'Consolidated' || m.segment === 'Standalone');
   const latest = {};
-  (detail.metrics || []).forEach(m => { if (!latest[m.metric_type] || m.observed_date > latest[m.metric_type].observed_date) latest[m.metric_type] = m; });
-  strip.innerHTML = Object.values(latest).map(m => `<span><b>${m.value} ${m.unit}</b> ${m.metric_type_display} <span class="muted">(${m.period_label})</span></span>`).join('');
+  groupLevel.forEach(m => { if (!latest[m.metric_type] || m.observed_date > latest[m.metric_type].observed_date) latest[m.metric_type] = m; });
+  strip.innerHTML = Object.values(latest).map(m => `<span><b>${m.value} ${m.unit}</b> ${m.metric_type_display} <span class="muted">(${m.segment ? m.segment + ' · ' : ''}${m.period_label})</span></span>`).join('');
+}
+
+function metricsHtml(detail) {
+  const metrics = detail.metrics || [];
+  if (!metrics.length) return '';
+  const byType = {};
+  metrics.forEach(m => { (byType[m.metric_type_display] = byType[m.metric_type_display] || []).push(m); });
+  let html = `<h3 style="font-size:13px;margin:14px 0 6px;">Financials</h3>`;
+  for (const [typeLabel, rows] of Object.entries(byType)) {
+    rows.sort((a, b) => (b.observed_date || '').localeCompare(a.observed_date || ''));
+    html += `<div class="edge-item"><div><b>${typeLabel}</b></div>`;
+    rows.forEach(m => {
+      html += `<div>${m.value} ${m.unit} <span class="muted">${m.segment ? '— ' + m.segment + ' · ' : ''}${m.period_label}</span></div>`;
+    });
+    const withSource = rows.find(m => m.source_url);
+    if (withSource) html += `<a href="${withSource.source_url}" target="_blank" rel="noopener">source ↗</a>`;
+    html += `</div>`;
+  }
+  return html;
 }
 
 function renderLegend() {

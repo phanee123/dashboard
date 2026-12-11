@@ -112,6 +112,9 @@ class MetricObservation(models.Model):
     METRIC_TYPE_CHOICES = [
         ("revenue", "Revenue"),
         ("ebitda", "EBITDA"),
+        ("net_profit", "Net Profit / PAT"),
+        ("net_worth", "Net Worth"),
+        ("net_debt", "Net Debt"),
         ("employees", "Employees"),
         ("market_cap", "Market Capitalization"),
         ("production_volume", "Production Volume"),
@@ -121,9 +124,14 @@ class MetricObservation(models.Model):
 
     company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="metrics")
     metric_type = models.CharField(max_length=30, choices=METRIC_TYPE_CHOICES)
-    value = models.DecimalField(max_digits=20, decimal_places=2)
-    unit = models.CharField(max_length=50, help_text="e.g. 'INR crore', 'count', 'million tonnes'")
-    period_label = models.CharField(max_length=50, blank=True, help_text="e.g. 'FY2025', 'Q4 FY25'")
+    segment = models.CharField(
+        max_length=100, blank=True,
+        help_text="e.g. 'Standalone', 'Consolidated', 'Consolidated: India', "
+        "'Consolidated: Netherlands' - the reporting basis/segment this figure is for.",
+    )
+    value = models.DecimalField(max_digits=20, decimal_places=2, help_text="Can be negative (e.g. an EBITDA loss).")
+    unit = models.CharField(max_length=50, help_text="e.g. 'INR crore', 'EUR million', 'count', 'million tonnes'")
+    period_label = models.CharField(max_length=50, blank=True, help_text="e.g. 'FY2024-25', 'H1 FY2025-26'")
     observed_date = models.DateField(null=True, blank=True)
     source_name = models.CharField(max_length=255, blank=True)
     source_url = models.URLField(blank=True, max_length=400)

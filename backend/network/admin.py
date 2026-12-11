@@ -12,7 +12,7 @@ class EvidenceInline(admin.TabularInline):
 class MetricObservationInline(admin.TabularInline):
     model = MetricObservation
     extra = 0
-    fields = ("metric_type", "value", "unit", "period_label", "observed_date", "source_name", "source_url")
+    fields = ("metric_type", "segment", "value", "unit", "period_label", "observed_date", "source_name", "source_url")
 
 
 class BoardRoleInline(admin.TabularInline):

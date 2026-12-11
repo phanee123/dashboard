@@ -44,6 +44,7 @@ services:
              python manage.py seed_ownership_structure &&
              python manage.py seed_related_party_transactions &&
              python manage.py seed_credit_ratings &&
+             python manage.py seed_financial_history &&
              python manage.py runserver 0.0.0.0:8000"
 
 volumes:

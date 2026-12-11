@@ -18,6 +18,7 @@ class MetricObservationSerializer(serializers.ModelSerializer):
             "id",
             "metric_type",
             "metric_type_display",
+            "segment",
             "value",
             "unit",
             "period_label",
