@@ -47,10 +47,11 @@ Every relationship is a **claim**, not a fact, and carries its own evidence:
 
 ```
 Sector --------- Company ------ MetricObservation (revenue/employees/market cap/...)
-                    |  \
-                    |   \
+                    |  \  \
+                    |   \  \
+                    |    \  BoardRole (person, role, title, is_current, tenure) --- Person
               RelationshipEdge (direction, type, product, verification_status,
-                                 confidence_score, is_foreign, valid_from/to)
+                                 confidence_score, is_foreign, stake_percent, valid_from/to)
                     |
                  Evidence (source_type, title, publisher, url, published_date)
 ```
@@ -58,20 +59,33 @@ Sector --------- Company ------ MetricObservation (revenue/employees/market cap/
 - `verification_status`: `verified` (direct primary evidence) · `corroborated`
   (multiple independent sources) · `inferred` (derived from indirect signals)
   · `possible` (weak signal, needs review). Every edge seeded in v1 is
-  `verified`, each with at least one real source URL.
+  `verified`, each with at least one real source URL. (The `inferred`/
+  `possible` tiers exist in the schema but have no seeded examples yet —
+  that's the still-pending "undisclosed supplier" feature, see Roadmap.)
 - `direction`: `upstream` (supplier) · `downstream` (customer) ·
-  `logistics` (ports/rail/shipping) · `partner` (JV / technology tie-up).
-- `valid_from` / `valid_to`: relationships are time-bound. Example: Tata
-  Steel's and L&T's joint-venture stake in Dhamra Port Company Limited is
-  modelled as valid 2011–2014, because Adani Ports bought both stakes in
-  2014 — modelling it as a permanent fact would have been wrong.
+  `logistics` (ports/rail/shipping) · `partner` (JV / technology tie-up) ·
+  `ownership` (shareholding/parent-subsidiary, with an optional `stake_percent`).
+- `valid_from` / `valid_to`: relationships are time-bound. Two examples now
+  in the data: Tata Steel's and L&T's joint-venture stake in Dhamra Port
+  Company Limited is modelled as valid 2011–2014 (Adani Ports bought both
+  stakes in 2014), and NINL's subsidiary relationship starts 2025-07-24 with
+  a note that a board-approved merger into Tata Steel itself was pending
+  completion as of this data.
 - `is_foreign`: flags relationships that cross a border (e.g. Gladstone Port,
   Australia → Dhamra Port, India).
-- Not every node is a legal company — captive mines, ports and a railway
-  zone are modelled too (`company_type` includes `captive_facility`,
-  `external_facility`, `government_body`), because they're real nodes in the
-  upstream/downstream/logistics graph even though they aren't separately
-  incorporated.
+- Not every node is a legal company — captive mines, ports, a railway zone,
+  and a philanthropic trust group are modelled too (`company_type` includes
+  `captive_facility`, `external_facility`, `government_body`, `trust`),
+  because they're real nodes in the network even though they aren't a
+  standard operating company.
+- `Person` / `BoardRole` are deliberately **not** graph nodes — they live in
+  the company detail view, not the Cytoscape canvas. The payoff: a
+  `BoardRole` serializer computes `also_serves_at`, i.e. every other company
+  in the database where that same person currently holds a role. Two
+  companies with zero `RelationshipEdge` between them can still show up as
+  linked this way — e.g. Natarajan Chandrasekaran currently chairs both Tata
+  Steel and Tata Motors, which the app surfaces automatically, not by
+  hand-coding a Tata-Steel-to-Tata-Motors edge.
 
 ## Running it
 
@@ -97,10 +111,12 @@ To create an admin login:
 docker compose exec backend python manage.py createsuperuser
 ```
 
-To re-run the seed after editing it (safe — upserts by name):
+To re-run the seed commands after editing them (safe — everything is upserted
+by name, in dependency order):
 
 ```powershell
 docker compose exec backend python manage.py seed_tata_steel
+docker compose exec backend python manage.py seed_ownership_structure
 ```
 
 To run the test suite:
@@ -128,42 +144,83 @@ it to reach the dockerized Postgres.
 backend/
   config/            Django project settings/urls
   network/
-    models.py         Company, Sector, RelationshipEdge, Evidence, MetricObservation
+    models.py         Company, Sector, RelationshipEdge, Evidence, MetricObservation,
+                       Person, BoardRole
     admin.py           Curation UI
-    serializers.py / views.py / urls.py    REST API (+ BFS network traversal)
-    management/commands/seed_tata_steel.py  The actual sourced dataset
+    serializers.py / views.py / urls.py    REST API (+ BFS network traversal,
+                       + board-interlock lookup)
+    management/commands/
+      seed_tata_steel.py           Core supply-chain/logistics dataset
+      seed_ownership_structure.py  Ownership tree + board/KMP (depends on the above)
     templates/network/graph.html            Cytoscape.js graph view
     tests.py
 docker-compose.yml   db + backend services
 ```
 
-## Roadmap (not built yet, deliberately)
+Each data "layer" gets its own seed command rather than one growing file —
+`seed_ownership_structure.py` is the pattern to follow for the next layers
+below (e.g. a future `seed_related_party_transactions.py`).
 
-In rough order of "when it'd actually start mattering":
+## Roadmap
 
-1. **Second company + real cross-company links** — e.g. add Tata Motors as
-   its own focus company; some edges (Tata Steel → Tata Motors) already
-   exist, so the graph should connect.
-2. **Inference** — currently every edge is human-curated and `verified`.
-   Adding `inferred`/`possible` edges (e.g. via NetworkX/scikit-learn
-   candidate scoring, or spaCy extraction from filings) is the actual
-   "undisclosed supplier" feature from the original brief, and needs the
-   verified dataset as ground truth first.
-3. **Sector classification depth** — replace the simple `Sector` rows with a
-   proper NAICS/ISIC/NIC table + crosswalks, and model many-to-many secondary
-   sectors per company.
-4. **Search** — PostgreSQL full-text + `pg_trgm` first; OpenSearch only if/when
+### Profile depth (what makes the data "airtight")
+
+In priority order, highest leverage first:
+
+1. ~~**Ownership & corporate structure**~~ — done. CIN/LEI identifiers,
+   Tata Trusts → Shapoorji Pallonji → Tata Sons → Tata Steel ownership chain
+   (plus the reverse 3.06% cross-holding), subsidiaries (NINL, Nederland, UK,
+   Thailand), and current board/KMP with the board-interlock lookup.
+2. **Related-party transactions** — SEBI LODR Regulation 23 mandates
+   disclosure, with actual ₹ values, to the exchanges. Upgrades existing
+   edges from "a press release described one shipment" to "an audited
+   disclosure with a transaction value," and surfaces new intra-Tata-group
+   edges we don't have yet. Next up.
+3. **Credit rating rationale** — CRISIL/ICRA/CARE/India Ratings publish free
+   multi-page rationale PDFs on every rating action, explicitly discussing
+   customer/supplier concentration and liquidity risk.
+4. **Multi-period, segment-level financials** — standalone + consolidated,
+   several years, India/Netherlands/UK segments broken out, instead of
+   today's single-point `MetricObservation`s.
+5. **Edge quantification** — `stake_percent` exists for ownership edges now;
+   supply-chain edges still have no $ value or % of revenue/volume, which is
+   the difference between "who" and "how much."
+6. **The actual inferred/possible tier** — every edge today is `verified`.
+   Adding `inferred`/`possible` candidate edges (product/geography/capacity
+   matching, or wider news scraping for named-but-unconfirmed deals) is the
+   "undisclosed supplier" feature from the original brief, and needs a real
+   scoring methodology, not just more verified nodes.
+7. **Competitor/peer set** — JSW Steel, SAIL, ArcelorMittal Nippon Steel
+   India — so `Sector` means "compare against," not just a label.
+8. Lower priority but real: legal/regulatory (litigation, mining-lease
+   status), ESG/safety (DGMS mine safety data, mandated CSR spend), trade/
+   customs shipment data (upgrades the two Australia voyages we have from
+   anecdotes to a systematic pattern), earnings-call transcripts, and a
+   geospatial plant/port map view.
+
+### Architecture (not built yet, deliberately)
+
+Celery/Valkey, Dagster, OpenSearch, Apache AGE, Keycloak, React — all
+discussed as the eventual stack — are deferred until there's a real second
+company to ingest at scale, a real full-text search need, or a real
+multi-user need:
+
+1. **Second company as its own focus node** — some edges (Tata Steel →
+   Tata Motors) already exist, so the graph should connect once Tata Motors
+   gets its own seed layer.
+2. **Sector classification depth** — proper NAICS/ISIC/NIC table + crosswalks,
+   many-to-many secondary sectors per company.
+3. **Search** — PostgreSQL full-text + `pg_trgm` first; OpenSearch only if/when
    document volume justifies it.
-5. **Graph queries at scale** — Apache AGE (openCypher on Postgres) if/when
+4. **Graph queries at scale** — Apache AGE (openCypher on Postgres) if/when
    recursive CTEs stop being fast enough.
-6. **Ingestion pipelines** — Dagster + Scrapy/Tika/Tesseract for pulling
+5. **Ingestion pipelines** — Dagster + Scrapy/Tika/Tesseract for pulling
    filings and news on a schedule, instead of hand-written seed commands.
-7. **Background jobs** — Celery + Valkey, once there's something worth
-   running async (bulk re-scoring, scheduled refreshes).
-8. **Real frontend** — React + Cytoscape.js (or similar) once the single
-   Django template page stops being enough (multi-company search/browse,
-   comparisons, saved views).
-9. **Auth** — Keycloak/OIDC, only needed once this stops being single-user.
+6. **Background jobs** — Celery + Valkey, once there's something worth
+   running async.
+7. **Real frontend** — React + Cytoscape.js once the single Django template
+   page stops being enough (multi-company search/browse, comparisons).
+8. **Auth** — Keycloak/OIDC, only needed once this stops being single-user.
 
 None of this is scheduled — it's here so "add OpenSearch" doesn't get
 proposed again without first checking if it's actually needed yet.

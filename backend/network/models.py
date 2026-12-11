@@ -58,6 +58,7 @@ class Company(models.Model):
         ("external_facility", "External Facility (port/terminal operated by a third party)"),
         ("government_body", "Government Body / Public Infrastructure"),
         ("market_segment", "Aggregate Market Segment (not a single legal entity)"),
+        ("trust", "Trust / Foundation"),
         ("other", "Other"),
     ]
 
@@ -73,6 +74,15 @@ class Company(models.Model):
     ticker_bse = models.CharField("BSE code", max_length=20, blank=True)
     ticker_nse = models.CharField("NSE symbol", max_length=20, blank=True)
     isin = models.CharField("ISIN", max_length=20, blank=True)
+    cin = models.CharField(
+        "CIN", max_length=30, blank=True,
+        help_text="Corporate Identification Number (India, via MCA) - free to verify at mca.gov.in",
+    )
+    lei = models.CharField(
+        "LEI", max_length=20, blank=True,
+        help_text="Legal Entity Identifier (GLEIF Global LEI Index, free/global) - lets this entity "
+        "be cross-referenced against other LEI-tagged datasets later.",
+    )
 
     website = models.URLField(blank=True, max_length=300)
     description = models.TextField(blank=True)
@@ -141,6 +151,7 @@ class RelationshipEdge(models.Model):
         ("downstream", "Downstream (Customer)"),
         ("logistics", "Logistics / Infrastructure"),
         ("partner", "Partner / Joint Venture / Technology Tie-up"),
+        ("ownership", "Ownership / Shareholding"),
     ]
 
     VERIFICATION_CHOICES = [
@@ -165,6 +176,11 @@ class RelationshipEdge(models.Model):
     verification_status = models.CharField(max_length=20, choices=VERIFICATION_CHOICES, default="verified")
     confidence_score = models.PositiveSmallIntegerField(default=100, help_text="0-100")
     is_foreign = models.BooleanField(default=False, help_text="Crosses an international border")
+    stake_percent = models.DecimalField(
+        max_digits=5, decimal_places=2, null=True, blank=True,
+        help_text="For direction=ownership: from_company's % stake in to_company. Leave blank when "
+        "not precisely disclosed rather than guessing.",
+    )
 
     valid_from = models.DateField(null=True, blank=True)
     valid_to = models.DateField(null=True, blank=True, help_text="Leave blank if still ongoing")
@@ -210,3 +226,64 @@ class Evidence(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class Person(models.Model):
+    """A real individual (director/KMP), kept separate from Company so the
+    same person can hold roles at several companies at once - that overlap
+    is exactly what makes board-interlock analysis possible: if two
+    companies in this network share a current director, that's a real,
+    citable governance link even when no RelationshipEdge exists between
+    them.
+    """
+
+    name = models.CharField(max_length=255)
+    din = models.CharField(
+        "DIN", max_length=20, blank=True,
+        help_text="Director Identification Number (India, via MCA), where known.",
+    )
+    description = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name_plural = "People"
+
+    def __str__(self):
+        return self.name
+
+
+class BoardRole(models.Model):
+    """One person's role at one company, with its own tenure and citation."""
+
+    ROLE_CHOICES = [
+        ("chairman", "Chairman"),
+        ("md_ceo", "Managing Director & CEO"),
+        ("managing_director", "Managing Director"),
+        ("ceo", "CEO"),
+        ("cfo", "CFO"),
+        ("executive_director", "Executive Director"),
+        ("independent_director", "Independent Director"),
+        ("non_executive_director", "Non-Executive Director"),
+        ("company_secretary", "Company Secretary"),
+        ("other", "Other"),
+    ]
+
+    person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="roles")
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="board_roles")
+    role = models.CharField(max_length=30, choices=ROLE_CHOICES)
+    title_text = models.CharField(
+        max_length=255, blank=True, help_text="Exact title if it differs from the role label, "
+        "e.g. 'Executive Director & Chief Financial Officer'.",
+    )
+    is_current = models.BooleanField(default=True)
+    appointed_date = models.DateField(null=True, blank=True)
+    ceased_date = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+    source_name = models.CharField(max_length=255, blank=True)
+    source_url = models.URLField(blank=True, max_length=400)
+
+    class Meta:
+        ordering = ["company__name", "-is_current", "role"]
+
+    def __str__(self):
+        return f"{self.person} - {self.title_text or self.get_role_display()} @ {self.company}"

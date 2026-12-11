@@ -41,6 +41,7 @@ services:
     command: >
       sh -c "python manage.py migrate --noinput &&
              python manage.py seed_tata_steel &&
+             python manage.py seed_ownership_structure &&
              python manage.py runserver 0.0.0.0:8000"
 
 volumes:

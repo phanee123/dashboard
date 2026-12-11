@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Company, Evidence, MetricObservation, RelationshipEdge, Sector
+from .models import BoardRole, Company, Evidence, MetricObservation, Person, RelationshipEdge, Sector
 
 
 class EvidenceInline(admin.TabularInline):
@@ -15,6 +15,13 @@ class MetricObservationInline(admin.TabularInline):
     fields = ("metric_type", "value", "unit", "period_label", "observed_date", "source_name", "source_url")
 
 
+class BoardRoleInline(admin.TabularInline):
+    model = BoardRole
+    extra = 0
+    fields = ("person", "role", "title_text", "is_current", "appointed_date", "ceased_date", "source_url")
+    autocomplete_fields = ("person",)
+
+
 @admin.register(Sector)
 class SectorAdmin(admin.ModelAdmin):
     list_display = ("name", "classification_system", "code")
@@ -23,10 +30,10 @@ class SectorAdmin(admin.ModelAdmin):
 
 @admin.register(Company)
 class CompanyAdmin(admin.ModelAdmin):
-    list_display = ("name", "company_type", "country", "sector", "is_focus_company")
+    list_display = ("name", "company_type", "country", "sector", "cin", "is_focus_company")
     list_filter = ("company_type", "country", "sector", "is_focus_company")
-    search_fields = ("name", "short_name", "ticker_bse", "ticker_nse", "isin")
-    inlines = [MetricObservationInline]
+    search_fields = ("name", "short_name", "ticker_bse", "ticker_nse", "isin", "cin", "lei")
+    inlines = [MetricObservationInline, BoardRoleInline]
 
 
 @admin.register(RelationshipEdge)
@@ -36,6 +43,7 @@ class RelationshipEdgeAdmin(admin.ModelAdmin):
         "to_company",
         "direction",
         "relationship_type",
+        "stake_percent",
         "verification_status",
         "confidence_score",
         "is_foreign",
@@ -51,3 +59,17 @@ class EvidenceAdmin(admin.ModelAdmin):
     list_display = ("title", "edge", "source_type", "publisher", "published_date")
     list_filter = ("source_type",)
     search_fields = ("title", "publisher", "url")
+
+
+@admin.register(Person)
+class PersonAdmin(admin.ModelAdmin):
+    list_display = ("name", "din")
+    search_fields = ("name", "din")
+
+
+@admin.register(BoardRole)
+class BoardRoleAdmin(admin.ModelAdmin):
+    list_display = ("person", "company", "role", "title_text", "is_current", "appointed_date", "ceased_date")
+    list_filter = ("role", "is_current")
+    search_fields = ("person__name", "company__name", "title_text")
+    autocomplete_fields = ("person", "company")

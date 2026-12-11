@@ -1,7 +1,7 @@
 from django.test import TestCase
 from django.urls import reverse
 
-from .models import Company, Evidence, RelationshipEdge
+from .models import BoardRole, Company, Evidence, Person, RelationshipEdge
 
 
 class NetworkApiTests(TestCase):
@@ -60,3 +60,51 @@ class NetworkApiTests(TestCase):
         resp = self.client.get("/api/companies/")
         self.assertEqual(resp.status_code, 200)
         self.assertGreaterEqual(len(resp.json()), 4)
+
+    def test_ownership_edge_carries_stake_percent(self):
+        parent = Company.objects.create(name="Parent Co", company_type="private")
+        edge = RelationshipEdge.objects.create(
+            from_company=parent, to_company=self.focus, direction="ownership",
+            relationship_type="promoter_shareholder", verification_status="verified",
+            confidence_score=90, stake_percent="33.19",
+        )
+        resp = self.client.get(f"/api/companies/{self.focus.id}/network/?hops=1")
+        data = resp.json()
+        found = next(e for e in data["edges"] if e["id"] == edge.id)
+        self.assertEqual(found["direction"], "ownership")
+        self.assertEqual(str(found["stake_percent"]), "33.19")
+
+
+class BoardInterlockTests(TestCase):
+    """The actual point of the Person/BoardRole model: two companies with no
+    RelationshipEdge between them should still show up as linked when they
+    share a current director.
+    """
+
+    def setUp(self):
+        self.company_a = Company.objects.create(name="Company A")
+        self.company_b = Company.objects.create(name="Company B")
+        self.person = Person.objects.create(name="Jane Doe")
+        self.role_a = BoardRole.objects.create(
+            person=self.person, company=self.company_a, role="chairman", is_current=True,
+        )
+        self.role_b = BoardRole.objects.create(
+            person=self.person, company=self.company_b, role="chairman", is_current=True,
+        )
+
+    def test_company_detail_surfaces_interlock_with_unconnected_company(self):
+        resp = self.client.get(f"/api/companies/{self.company_a.id}/")
+        self.assertEqual(resp.status_code, 200)
+        roles = resp.json()["board_roles"]
+        self.assertEqual(len(roles), 1)
+        also_at = roles[0]["also_serves_at"]
+        self.assertEqual(len(also_at), 1)
+        self.assertEqual(also_at[0]["company_name"], "Company B")
+
+    def test_ceased_role_is_not_counted_as_interlock(self):
+        self.role_b.is_current = False
+        self.role_b.save()
+        resp = self.client.get(f"/api/companies/{self.company_a.id}/")
+        roles = resp.json()["board_roles"]
+        current_roles = [r for r in roles if r["is_current"]]
+        self.assertEqual(len(current_roles[0]["also_serves_at"]), 0)

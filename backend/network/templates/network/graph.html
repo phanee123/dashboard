@@ -121,9 +121,12 @@ const COMPANY_TYPE_COLOR = {
   public_listed: '#2563eb', private: '#7c3aed', state_owned: '#0d9488',
   subsidiary: '#1d4ed8', joint_venture: '#ca8a04', captive_facility: '#16a34a',
   external_facility: '#64748b', government_body: '#334155',
-  market_segment: '#db2777', other: '#6b7280',
+  market_segment: '#db2777', trust: '#92400e', other: '#6b7280',
 };
-const DIRECTION_COLOR = { upstream: '#22c55e', downstream: '#3b82f6', logistics: '#a855f7', partner: '#eab308' };
+const DIRECTION_COLOR = {
+  upstream: '#22c55e', downstream: '#3b82f6', logistics: '#a855f7', partner: '#eab308',
+  ownership: '#ec4899',
+};
 const VERIFICATION_STYLE = {
   verified: { style: 'solid', opacity: 1.0 }, corroborated: { style: 'solid', opacity: 0.8 },
   inferred: { style: 'dashed', opacity: 0.7 }, possible: { style: 'dotted', opacity: 0.55 },
@@ -229,6 +232,7 @@ function edgeHtml(e, data, perspectiveId) {
     <div class="edge-item">
       <div><b>${arrow} ${companyName(data, other)}</b> <span class="muted">(${e.direction_display})</span></div>
       <div>${e.relationship_type}${e.product_or_material ? ' — ' + e.product_or_material : ''}</div>
+      ${e.stake_percent ? `<div class="muted">Stake: ${e.stake_percent}%</div>` : ''}
       ${e.geography ? `<div class="muted">${e.geography}</div>` : ''}
       <div>${verificationBadge(e.verification_status)}${e.is_foreign ? '<span class="badge b-foreign">cross-border</span>' : ''} <span class="muted">confidence ${e.confidence_score}</span></div>
       ${e.valid_from ? `<div class="muted">valid from ${e.valid_from}${e.valid_to ? ' to ' + e.valid_to : ' (ongoing)'}</div>` : ''}
@@ -237,20 +241,47 @@ function edgeHtml(e, data, perspectiveId) {
     </div>`;
 }
 
+function boardRolesHtml(detail) {
+  const roles = (detail.board_roles || []).filter(r => r.is_current);
+  if (!roles.length) return '';
+  let html = `<h3 style="font-size:13px;margin:14px 0 6px;">Leadership</h3>`;
+  roles.forEach(r => {
+    const interlock = (r.also_serves_at || []).map(o => `${o.role} at ${o.company_name}`).join('; ');
+    html += `
+    <div class="edge-item">
+      <div><b>${r.person_name}</b> — ${r.title_text || r.role_display}</div>
+      ${r.appointed_date ? `<div class="muted">since ${r.appointed_date}</div>` : ''}
+      ${interlock ? `<div class="muted">🔗 Also currently: ${interlock}</div>` : ''}
+      ${r.notes ? `<div class="muted">${r.notes}</div>` : ''}
+      ${r.source_url ? `<a href="${r.source_url}" target="_blank" rel="noopener">source ↗</a>` : ''}
+    </div>`;
+  });
+  return html;
+}
+
 function showNodePanel(n, data) {
   const edges = data.edges.filter(e => e.from_company === n.id || e.to_company === n.id);
-  const grouped = { upstream: [], downstream: [], logistics: [], partner: [] };
+  const grouped = { ownership: [], upstream: [], downstream: [], logistics: [], partner: [] };
   edges.forEach(e => grouped[e.direction]?.push(e));
   let html = `<h2>${n.name}</h2>
     <p class="muted">${n.company_type_display} ${n.country ? '· ' + n.country : ''}${n.headquarters ? ' · ' + n.headquarters : ''}</p>
     ${n.sector ? `<p class="muted">Sector: ${n.sector}</p>` : ''}
-    ${n.website ? `<p><a href="${n.website}" target="_blank" rel="noopener" style="color:#7dd3fc">${n.website}</a></p>` : ''}`;
+    ${n.website ? `<p><a href="${n.website}" target="_blank" rel="noopener" style="color:#7dd3fc">${n.website}</a></p>` : ''}
+    <div id="detail-extra" class="muted">loading identifiers &amp; leadership…</div>`;
   for (const [label, items] of Object.entries(grouped)) {
     if (!items.length) continue;
     html += `<h3 style="font-size:13px;margin:14px 0 6px;text-transform:capitalize">${label} (${items.length})</h3>`;
     items.forEach(e => html += edgeHtml(e, data, n.id));
   }
   document.getElementById('side').innerHTML = html;
+
+  fetch(`/api/companies/${n.id}/`).then(r => r.json()).then(detail => {
+    const extra = document.getElementById('detail-extra');
+    if (!extra) return; // user already clicked something else
+    const idLine = [detail.cin ? `CIN ${detail.cin}` : '', detail.lei ? `LEI ${detail.lei}` : '']
+      .filter(Boolean).join(' · ');
+    extra.outerHTML = (idLine ? `<p class="muted">${idLine}</p>` : '') + boardRolesHtml(detail);
+  });
 }
 
 function showEdgePanel(e, data) {
@@ -271,9 +302,11 @@ function renderLegend() {
     <span class="dot" style="background:${DIRECTION_COLOR.downstream}"></span>Downstream (customer)<br>
     <span class="dot" style="background:${DIRECTION_COLOR.logistics}"></span>Logistics / infrastructure<br>
     <span class="dot" style="background:${DIRECTION_COLOR.partner}"></span>Partner / JV / tech tie-up<br>
+    <span class="dot" style="background:${DIRECTION_COLOR.ownership}"></span>Ownership / shareholding<br>
     solid = verified/corroborated · dashed = inferred · dotted = possible · 🌐 = crosses a border<br>
     <b style="margin-top:4px;display:inline-block">Nodes</b><br>
-    ★ focus company · ◆ market segment · ▭ facility (mine/port/rail) · ● company
+    ★ focus company · ◆ market segment · ▭ facility (mine/port/rail) · ● company<br>
+    Click a company for its profile; shared current directors across companies show as 🔗 links.
   `;
 }
 

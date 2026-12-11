@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Company, Evidence, MetricObservation, RelationshipEdge, Sector
+from .models import BoardRole, Company, Evidence, MetricObservation, RelationshipEdge, Sector
 
 
 class SectorSerializer(serializers.ModelSerializer):
@@ -50,11 +50,59 @@ class CompanyNodeSerializer(serializers.ModelSerializer):
         ]
 
 
+class BoardRoleSerializer(serializers.ModelSerializer):
+    """A person's role at this company, plus - the actual point of modelling
+    people separately from companies - where else that same person
+    currently holds a role in this network. Two companies sharing a current
+    director is a real governance link even with zero RelationshipEdge
+    between them.
+    """
+
+    person_name = serializers.CharField(source="person.name", read_only=True)
+    role_display = serializers.CharField(source="get_role_display", read_only=True)
+    also_serves_at = serializers.SerializerMethodField()
+
+    class Meta:
+        model = BoardRole
+        fields = [
+            "id",
+            "person_name",
+            "role",
+            "role_display",
+            "title_text",
+            "is_current",
+            "appointed_date",
+            "ceased_date",
+            "notes",
+            "source_name",
+            "source_url",
+            "also_serves_at",
+        ]
+
+    def get_also_serves_at(self, obj):
+        others = (
+            BoardRole.objects.filter(person=obj.person, is_current=True)
+            .exclude(company_id=obj.company_id)
+            .select_related("company")
+        )
+        return [
+            {"company_id": r.company_id, "company_name": r.company.name, "role": r.get_role_display()}
+            for r in others
+        ]
+
+
 class CompanyDetailSerializer(CompanyNodeSerializer):
     metrics = MetricObservationSerializer(many=True, read_only=True)
+    board_roles = serializers.SerializerMethodField()
 
     class Meta(CompanyNodeSerializer.Meta):
-        fields = CompanyNodeSerializer.Meta.fields + ["ticker_bse", "ticker_nse", "isin", "description", "metrics"]
+        fields = CompanyNodeSerializer.Meta.fields + [
+            "ticker_bse", "ticker_nse", "isin", "cin", "lei", "description", "metrics", "board_roles",
+        ]
+
+    def get_board_roles(self, obj):
+        roles = obj.board_roles.select_related("person").order_by("-is_current", "role")
+        return BoardRoleSerializer(roles, many=True).data
 
 
 class EvidenceSerializer(serializers.ModelSerializer):
@@ -94,6 +142,7 @@ class RelationshipEdgeSerializer(serializers.ModelSerializer):
             "verification_status_display",
             "confidence_score",
             "is_foreign",
+            "stake_percent",
             "valid_from",
             "valid_to",
             "notes",
