@@ -71,6 +71,44 @@ Sons) picked whichever edge happened to be visited first, which could put
 it on the wrong side of the focus company - fixed by sorting incident edges
 by stake size so the dominant relationship decides tier placement.
 
+**Layout notes (v3, plain-language):** user feedback on v2 was blunt and
+right - judged from zero finance background, four node colours, four node
+shapes, five edge colours and three edge line-styles didn't communicate
+anything, because none of those visual codes are self-evident without a
+legend, and straight lines radiating from one hub in every direction still
+read as "circular" even though every node's position was already correct.
+Three changes followed. First, colour and shape no longer encode relationship
+*type* at all - position already does that - and are reserved for exactly
+one question, confirmed vs not (solid bright box vs dashed dim box), which
+is also spelled out in words, not just implied by a dash pattern. Second,
+every node whose position alone would be misleading gets a short caption
+under its name instead of a colour/shape code: market-segment aggregates
+read "(not a single company)", Nippon Steel - which sits in the ownership
+band only because partner ties have no up/down direction of their own -
+reads "(partner, not owned)", and overseas/unconfirmed relationships say so
+in words. Plain supplier/customer/owner/subsidiary nodes get no caption,
+since the fixed zone label already says that for everyone in its band and
+repeating it 14 times is noise, not clarity. Third, edges now route in
+right-angle ("taxi") segments - chosen by what the edge *is* (supply-chain
+edges route horizontal, ownership/partner edges route vertical), not by
+raw coordinate deltas, which first attempt tangled the upstream cluster
+because nodes stacked within one lane vary in y as much as the lane varies
+in x from the focus node.
+
+Fixing that surfaced a subtler bug: wrapping a crowded lane into side-by-side
+sub-columns (so it wouldn't grow too tall) shifted the overflow along the
+rank axis for lanes or the tier axis for ownership bands - the exact axis
+meant to signal "further away" / "a different ownership level." That made
+five 1-hop customers look like a second, more distant rank, and made the
+sixth subsidiary look like it sat one level further down than the other
+five - a different flavour of the same lie the whole redesign was meant to
+remove. Lanes and bands now stay a single straight line regardless of how
+many nodes land in one, and the spacing between lanes is no longer a
+guessed constant either: each lane's width/height is measured from its
+actual content first, and the next lane over is placed exactly far enough
+past that measured edge to clear it, so two lanes are structurally unable
+to overlap no matter how the dataset grows.
+
 ### Why not the full "Bloomberg-scale" stack yet
 
 Celery/Valkey, Dagster, OpenSearch, Apache AGE, Keycloak, React — all
