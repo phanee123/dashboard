@@ -158,6 +158,17 @@
   .sq { width: 9px; height: 9px; flex-shrink: 0; display: inline-block; }
   .diamond { width: 8px; height: 8px; flex-shrink: 0; display: inline-block; transform: rotate(45deg); }
   .star-mark { color: var(--c-focus); font-size: 13px; }
+
+  /* ---------- Zone labels (fixed screen position, orientation at a glance) ---------- */
+  .zone-label {
+    position: absolute; z-index: 1; pointer-events: none;
+    font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--text-faint); white-space: nowrap;
+  }
+  .zone-left   { left: 16px; top: 50%; transform: translateY(-50%) rotate(-90deg); transform-origin: left center; color: var(--e-upstream); opacity: .75; }
+  .zone-right  { right: 16px; top: 50%; transform: translateY(-50%) rotate(90deg); transform-origin: right center; color: var(--e-downstream); opacity: .75; }
+  .zone-top    { top: 10px; left: 50%; transform: translateX(-50%); color: var(--e-ownership); opacity: .75; }
+  .zone-bottom { bottom: 10px; left: 50%; transform: translateX(-50%); color: var(--e-ownership); opacity: .6; }
 </style>
 </head>
 <body>
@@ -171,6 +182,10 @@
 <div id="layout">
   <div id="cy-wrap">
     <div id="cy"></div>
+    <div class="zone-label zone-left">Upstream · Suppliers</div>
+    <div class="zone-label zone-right">Downstream · Customers</div>
+    <div class="zone-label zone-top">Ownership above (parents / promoters)</div>
+    <div class="zone-label zone-bottom">Owned by focus (subsidiaries)</div>
     <div id="toolbar">
       <span class="tb-label">Hops</span>
       <select id="hops-select">
@@ -218,6 +233,22 @@
 const COMPANY_ID = {{ company.id|default:"null" }};
 
 const GROUP_COLOR = { focus: '#e0b34a', company: '#4d8de0', facility: '#6b7685', segment: '#d1559a' };
+
+// Deliberately NOT width:'label'/height:'label' - that requires an async
+// canvas text-measurement pass, and sizing nodes before it resolves threw
+// off the preset layout's fit/center calculation badly enough that half
+// the graph ended up effectively off-screen. This estimate is synchronous
+// and good enough for short company names.
+function estimateNodeBox(label, isFocus) {
+  const charW = isFocus ? 7.6 : 6.4;
+  const maxW = isFocus ? 150 : 128;
+  const padW = isFocus ? 28 : 20;
+  const oneLineW = label.length * charW + padW;
+  const w = Math.max(isFocus ? 76 : 60, Math.min(oneLineW, maxW));
+  const lines = oneLineW > maxW ? Math.ceil(oneLineW / maxW) : 1;
+  const h = (isFocus ? 34 : 26) + (lines - 1) * (isFocus ? 15 : 13);
+  return { w: Math.round(w), h: Math.round(h) };
+}
 const GROUP_SHAPE = { focus: 'star', company: 'ellipse', facility: 'round-rectangle', segment: 'diamond' };
 const DIRECTION_COLOR = {
   upstream: '#3fb67f', downstream: '#4d8de0', logistics: '#a06be0', partner: '#d1a63f',
@@ -235,10 +266,155 @@ function nodeGroup(n) {
   return 'company';
 }
 
-function buildElements(data) {
+/* Position is the whole point of "at a glance": rank (left<->right) carries
+ * supply-chain flow direction (from_company is always the supply side, so
+ * upstream/downstream/logistics edges all use the same rule), tier (top<->
+ * bottom) carries ownership hierarchy (owner above owned). A node inherits
+ * its parent's rank/tier plus one step in the direction its discovering
+ * edge implies, so multi-hop chains (e.g. Gladstone -> Dhamra -> Tata Steel)
+ * land progressively further out instead of in an arbitrary ring position.
+ */
+function computeRankTier(nodes, edges, focusId) {
+  const rank = { [focusId]: 0 }, tier = { [focusId]: 0 };
+
+  // One BFS pass over a chosen subset of edges, starting from everything
+  // already positioned (by this or an earlier pass) - so later passes can
+  // attach to nodes a prior pass already placed, without a single mixed
+  // edge-type BFS letting whichever edge happens to be visited first (e.g.
+  // Dhamra Port's historical 'partner' edge vs its 'logistics' edge to the
+  // same company) decide position arbitrarily.
+  function bfsPass(edgeList, isRankPass) {
+    const outE = {}, inE = {};
+    edgeList.forEach(e => {
+      (outE[e.from_company] = outE[e.from_company] || []).push(e);
+      (inE[e.to_company] = inE[e.to_company] || []).push(e);
+    });
+    let frontier = Object.keys(rank).map(Number);
+    while (frontier.length) {
+      const next = [];
+      frontier.forEach(curId => {
+        const incident = [
+          ...(outE[curId] || []).map(e => ({ e, curIsFrom: true })),
+          ...(inE[curId] || []).map(e => ({ e, curIsFrom: false })),
+        ];
+        // A pair of companies can carry two ownership edges at once (e.g.
+        // Tata Sons -> Tata Steel promoter stake of 32.94% alongside a
+        // minor reverse Tata Steel -> Tata Sons cross-holding of 3.06%).
+        // Both target the same otherId, so whichever happened to be
+        // processed first (an accident of outE-before-inE array order)
+        // used to decide placement. Sort by stake size so the dominant
+        // relationship always wins and the minor one is skipped below.
+        incident.sort((a, b) => Math.abs(b.e.stake_percent || 0) - Math.abs(a.e.stake_percent || 0));
+        incident.forEach(({ e, curIsFrom }) => {
+          const otherId = curIsFrom ? e.to_company : e.from_company;
+          if (otherId in rank) return;
+          if (isRankPass) {
+            rank[otherId] = curIsFrom ? rank[curId] + 1 : rank[curId] - 1; // from_company is the supply side -> more left
+            tier[otherId] = tier[curId];
+          } else {
+            tier[otherId] = curIsFrom ? tier[curId] - 1 : tier[curId] + 1; // from_company (owner) sits above to_company
+            rank[otherId] = rank[curId];
+          }
+          next.push(otherId);
+        });
+      });
+      frontier = next;
+    }
+  }
+
+  bfsPass(edges.filter(e => e.direction === 'upstream' || e.direction === 'downstream' || e.direction === 'logistics'), true);
+  bfsPass(edges.filter(e => e.direction === 'ownership'), false);
+
+  // Partner ties (tech/JV) carry no flow or hierarchy direction - attach
+  // them just below whichever already-positioned company they connect to,
+  // rather than leaving them stacked exactly on top of it.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    edges.filter(e => e.direction === 'partner').forEach(e => {
+      if (e.from_company in rank && !(e.to_company in rank)) {
+        rank[e.to_company] = rank[e.from_company]; tier[e.to_company] = tier[e.from_company] - 1; changed = true;
+      } else if (e.to_company in rank && !(e.from_company in rank)) {
+        rank[e.from_company] = rank[e.to_company]; tier[e.from_company] = tier[e.to_company] - 1; changed = true;
+      }
+    });
+  }
+  nodes.forEach(n => { if (!(n.id in rank)) { rank[n.id] = 0; tier[n.id] = 0; } }); // guard, shouldn't trigger
+
+  return { rank, tier };
+}
+
+/* Spacing within a lane is sized from each node's actual estimateNodeBox(),
+ * not a flat constant - a fixed gap is either too tight for long labels
+ * (the 6 subsidiary names overlapped at a flat 72 units: "Tata Steel
+ * Nederland" alone estimates ~128 wide) or, sized up to fit those, too
+ * loose for short ones and prone to pushing a crowded same-rank lane far
+ * enough along to blur into the next ownership tier (14 downstream nodes
+ * at a flat 72-unit stride spread +-180, almost the 190-unit tier gap).
+ */
+function layoutPositions(nodeIds, rank, tier, nodeBox) {
+  const RANK_SPACING = 300, TIER_SPACING = 220;
+  const GAP = 18;          // breathing room between adjacent node edges in the same lane
+  const COL_GUTTER = 36;   // gap between sub-columns when a lane wraps
+  const MAX_PER_COL = 6;   // wrap a crowded lane into sub-columns instead of one long line
+
+  const groups = {};
+  nodeIds.forEach(id => {
+    const key = (rank[id] ?? 0) + '|' + (tier[id] ?? 0);
+    (groups[key] = groups[key] || []).push(id);
+  });
+
+  const pos = {};
+  Object.entries(groups).forEach(([key, ids]) => {
+    const [r, t] = key.split('|').map(Number);
+    ids.sort((a, b) => a - b);
+    const n = ids.length;
+    const cols = Math.max(1, Math.ceil(n / MAX_PER_COL));
+    const horizontal = t !== 0; // ownership tiers spread sideways; rank==same-tier lanes spread up/down
+
+    // Each sub-column's thickness is its widest (or tallest) member, so
+    // columns never collide with each other regardless of label length.
+    const colExtents = [];
+    for (let col = 0; col < cols; col++) {
+      const start = col * MAX_PER_COL, end = Math.min(n, start + MAX_PER_COL);
+      let maxAcross = 0;
+      for (let i = start; i < end; i++) {
+        const box = nodeBox[ids[i]];
+        maxAcross = Math.max(maxAcross, horizontal ? box.h : box.w);
+      }
+      colExtents.push(maxAcross + COL_GUTTER);
+    }
+    const totalAcross = colExtents.reduce((a, b) => a + b, 0);
+    const colOffsets = [];
+    let acc = -totalAcross / 2;
+    colExtents.forEach(extent => { colOffsets.push(acc + extent / 2); acc += extent; });
+
+    for (let col = 0; col < cols; col++) {
+      const start = col * MAX_PER_COL, end = Math.min(n, start + MAX_PER_COL);
+      const colIds = ids.slice(start, end);
+      // Place items back-to-back by their real size, so e.g. "NINL" sits
+      // closer to its neighbor than "Tata Steel Nederland" does.
+      const sizes = colIds.map(id => horizontal ? nodeBox[id].w : nodeBox[id].h);
+      const totalAlong = sizes.reduce((a, b) => a + b, 0) + GAP * (sizes.length - 1);
+      let along = -totalAlong / 2;
+      const across = colOffsets[col];
+      colIds.forEach((id, i) => {
+        const center = along + sizes[i] / 2;
+        along += sizes[i] + GAP;
+        pos[id] = (t === 0)
+          ? { x: r * RANK_SPACING + across, y: center }
+          : { x: center, y: -t * TIER_SPACING + across };
+      });
+    }
+  });
+  return pos;
+}
+
+function buildElements(data, positions) {
   const elements = [];
   data.nodes.forEach(n => {
-    elements.push({ data: { id: 'n' + n.id, label: n.short_name || n.name, raw: n } });
+    const p = positions[n.id] || { x: 0, y: 0 };
+    elements.push({ data: { id: 'n' + n.id, label: n.short_name || n.name, raw: n }, position: p });
   });
   data.edges.forEach(e => {
     const label = (e.is_foreign ? '🌐 ' : '') + (e.product_or_material || e.relationship_type);
@@ -249,42 +425,28 @@ function buildElements(data) {
   return elements;
 }
 
-function computeDistances(nodes, edges, focusId) {
-  const adj = {};
-  nodes.forEach(n => adj[n.id] = []);
-  edges.forEach(e => { adj[e.from_company].push(e.to_company); adj[e.to_company].push(e.from_company); });
-  const dist = { [focusId]: 0 };
-  let frontier = [focusId];
-  while (frontier.length) {
-    const next = [];
-    frontier.forEach(id => (adj[id] || []).forEach(nb => {
-      if (!(nb in dist)) { dist[nb] = dist[id] + 1; next.push(nb); }
-    }));
-    frontier = next;
-  }
-  return dist;
-}
-
 let cy;
 
 function render(data) {
-  const dist = computeDistances(data.nodes, data.edges, data.focus_company_id);
-  const maxDist = Math.max(1, ...Object.values(dist));
+  const nodeBox = {};
+  data.nodes.forEach(n => { nodeBox[n.id] = estimateNodeBox(n.short_name || n.name, n.is_focus_company); });
+  const { rank, tier } = computeRankTier(data.nodes, data.edges, data.focus_company_id);
+  const positions = layoutPositions(data.nodes.map(n => n.id), rank, tier, nodeBox);
 
   cy = cytoscape({
     container: document.getElementById('cy'),
-    elements: buildElements(data),
+    elements: buildElements(data, positions),
     style: [
       { selector: 'node', style: {
         'background-color': ele => GROUP_COLOR[nodeGroup(ele.data('raw'))],
-        'label': 'data(label)', 'color': '#c6d0dc', 'font-size': 10,
-        'text-valign': 'bottom', 'text-margin-y': 6, 'text-wrap': 'wrap', 'text-max-width': 80,
-        'text-background-color': '#0a0e13', 'text-background-opacity': 0.75, 'text-background-padding': 1,
-        'width': ele => ele.data('raw').is_focus_company ? 58 : 32,
-        'height': ele => ele.data('raw').is_focus_company ? 58 : 32,
+        'label': 'data(label)', 'color': '#0a0e13', 'font-size': 11, 'font-weight': 600,
+        'text-valign': 'center', 'text-halign': 'center', 'text-wrap': 'wrap', 'text-max-width': 110,
         'shape': ele => GROUP_SHAPE[nodeGroup(ele.data('raw'))],
-        'border-width': ele => ele.data('raw').is_focus_company ? 3 : 1.5,
-        'border-color': ele => ele.data('raw').is_focus_company ? '#f7d783' : '#0a0e13',
+        'width': ele => estimateNodeBox(ele.data('label'), ele.data('raw').is_focus_company).w,
+        'height': ele => estimateNodeBox(ele.data('label'), ele.data('raw').is_focus_company).h,
+        'border-width': ele => ele.data('raw').is_focus_company ? 3 : 1,
+        'border-color': ele => ele.data('raw').is_focus_company ? '#f7d783' : 'rgba(0,0,0,0.25)',
+        'font-size': ele => ele.data('raw').is_focus_company ? 13 : 11,
       }},
       { selector: 'node.match', style: { 'border-width': 3, 'border-color': '#ffffff' } },
       { selector: 'edge', style: {
@@ -296,17 +458,13 @@ function render(data) {
         'opacity': ele => VERIFICATION_STYLE[ele.data('raw').verification_status]?.opacity ?? 1,
       }},
       { selector: 'edge.selected', style: {
-        'label': 'data(label)', 'font-size': 9, 'color': '#c6d0dc',
+        'label': 'data(label)', 'font-size': 10, 'color': '#c6d0dc',
         'text-rotation': 'autorotate', 'text-background-color': '#0a0e13',
         'text-background-opacity': 0.85, 'text-background-padding': 2,
         'width': 3, 'opacity': 1, 'z-index': 10,
       }},
     ],
-    layout: { name: 'concentric',
-      concentric: n => (maxDist - (dist[parseInt(n.data('id').slice(1))] ?? maxDist) + 1),
-      levelWidth: () => 1, minNodeSpacing: 55, spacingFactor: 1.35,
-      nodeDimensionsIncludeLabels: true, animate: false,
-    },
+    layout: { name: 'preset', fit: true, padding: 60 },
   });
 
   cy.on('tap', 'node', evt => showNodePanel(evt.target.data('raw'), data));

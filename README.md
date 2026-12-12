@@ -43,6 +43,34 @@ wall of text; the direct relationship groups stay open since that's the
 point of the page. A toolbar (search box, zoom, fit-to-screen) was added
 now that the node count made "just look at the graph" insufficient.
 
+**Layout notes (v2, swimlane):** even after the polish above, a generic
+force/concentric layout still needed zooming in to tell upstream from
+downstream or a subsidiary from a customer. The graph now uses a manual
+`preset` layout where position itself carries the meaning: x (rank) is
+supply-chain flow direction - upstream left, downstream right, since
+`from_company` is always the supply side for upstream/downstream/logistics
+edges alike - and y (tier) is ownership hierarchy, owner above and owned
+below. Partner/JV edges (e.g. Nippon Steel) carry neither direction, so
+they attach just under whichever side they connect to instead of sitting
+exactly on top of it.
+
+Three real bugs turned up from actually screenshotting this instead of
+trusting the code: Cytoscape's `width:'label'`/`height:'label'` need an
+async canvas text-measurement pass, so calling `fit()`/`center()` right
+after construction read stale zero-size boxes and mis-centered the whole
+view - fixed with a synchronous character-count size estimate instead. A
+flat per-item spacing constant inside a crowded lane (14 downstream
+neighbours at 1 hop) both overlapped long subsidiary names like "Tata
+Steel Nederland" and, in sparser lanes, spread nodes far enough apart to
+blur the row into the ownership tier above/below it - fixed by sizing
+each slot from that node's own estimated box plus a fixed gap rather than
+one constant for every node. And a node reachable by two opposite-direction
+ownership edges at once (Tata Sons holds a 32.94% promoter stake in Tata
+Steel; Tata Steel also holds a minor 3.06% reverse cross-holding in Tata
+Sons) picked whichever edge happened to be visited first, which could put
+it on the wrong side of the focus company - fixed by sorting incident edges
+by stake size so the dominant relationship decides tier placement.
+
 ### Why not the full "Bloomberg-scale" stack yet
 
 Celery/Valkey, Dagster, OpenSearch, Apache AGE, Keycloak, React — all
