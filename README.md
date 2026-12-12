@@ -32,6 +32,17 @@ for every node/edge and its source URL.
 Everything here is free and open-source. Nothing paid is required to reach
 this v1.
 
+**UI notes:** the graph defaults to 1 hop (full 2-3 hop depth is still one
+click away) and skips persistent edge labels - both were the main source of
+visual clutter once the dataset grew past ~15 nodes. Node colour is reduced
+to four groups (focus / company / facility / market segment) instead of one
+colour per `company_type`. The side panel's secondary sections (Peers,
+Financials, Credit ratings, Leadership) are collapsed `<details>` elements
+with a count badge, so a company with 30+ data points doesn't read as a
+wall of text; the direct relationship groups stay open since that's the
+point of the page. A toolbar (search box, zoom, fit-to-screen) was added
+now that the node count made "just look at the graph" insufficient.
+
 ### Why not the full "Bloomberg-scale" stack yet
 
 Celery/Valkey, Dagster, OpenSearch, Apache AGE, Keycloak, React — all
