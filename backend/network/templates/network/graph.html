@@ -184,7 +184,8 @@
         <option value="2">2</option>
         <option value="3">3</option>
       </select>
-      <input type="search" id="search-box" placeholder="Find a company…">
+      <input type="search" id="search-box" list="company-datalist" placeholder="Find a company… (Enter to open it)">
+      <datalist id="company-datalist"></datalist>
       <button class="tb-btn" id="btn-fit" title="Fit to screen">⤢</button>
       <button class="tb-btn" id="btn-zoom-in" title="Zoom in">+</button>
       <button class="tb-btn" id="btn-zoom-out" title="Zoom out">−</button>
@@ -217,6 +218,16 @@
 
 <script>
 const COMPANY_ID = {{ company.id|default:"null" }};
+
+// Every company in the database, not just the ones within hops of the
+// current focus - lets the search box jump straight to a company that
+// isn't on screen, instead of only ever highlighting what's already here.
+let ALL_COMPANIES = [];
+fetch('/api/companies/').then(r => r.json()).then(list => {
+  ALL_COMPANIES = list;
+  document.getElementById('company-datalist').innerHTML =
+    list.map(c => `<option value="${(c.short_name || c.name).replace(/"/g, '&quot;')}">`).join('');
+});
 
 // Deliberately NOT width:'label'/height:'label' - that requires an async
 // canvas text-measurement pass, and sizing nodes before it resolves threw
@@ -626,6 +637,19 @@ function render(data) {
     matches.addClass('match');
     if (matches.length) cy.animate({ fit: { eles: matches, padding: 80 } }, { duration: 200 });
   };
+  // Typing filters/highlights within the current graph as before; Enter on
+  // a full company name goes further and opens that company's *own*
+  // network, even one that was never within reach of this one's hops -
+  // otherwise there was no way to get from this page to any other company
+  // except by hand-editing the URL.
+  searchBox.addEventListener('keydown', evt => {
+    if (evt.key !== 'Enter') return;
+    const q = searchBox.value.trim().toLowerCase();
+    if (!q) return;
+    const hit = ALL_COMPANIES.find(c => (c.short_name || c.name).toLowerCase() === q)
+      || ALL_COMPANIES.find(c => c.name.toLowerCase() === q);
+    if (hit) window.location.href = `/companies/${hit.id}/graph/`;
+  });
 }
 
 function companyName(data, id) { const n = data.nodes.find(x => x.id === id); return n ? (n.short_name || n.name) : ('#' + id); }
@@ -775,10 +799,20 @@ function showNodePanel(n, data) {
   const grouped = { ownership: [], upstream: [], downstream: [], logistics: [], partner: [] };
   edges.forEach(e => grouped[e.direction]?.push(e));
 
+  // Viewing a node here only ever showed its profile - there was no way to
+  // actually go explore ITS suppliers/customers/owners without leaving
+  // this page and hand-editing the URL. Any node but the current focus
+  // gets a direct link to become the new focus of its own graph.
+  const openNetworkLink = n.is_focus_company ? '' : `
+    <div style="margin-top:10px">
+      <a href="/companies/${n.id}/graph/">Open ${n.short_name || n.name}'s own network →</a>
+    </div>`;
+
   let html = `<h2>${n.name}</h2>
     <div class="subline">${n.company_type_display}${n.country ? ' · ' + n.country : ''}${n.headquarters ? ' · ' + n.headquarters : ''}</div>
     ${n.sector ? `<div class="subline">Sector: ${n.sector}</div>` : ''}
     ${n.website ? `<div class="subline"><a href="${n.website}" target="_blank" rel="noopener">${n.website.replace(/^https?:\/\//, '')} ↗</a></div>` : ''}
+    ${openNetworkLink}
     <div style="margin-top:12px" id="detail-extra"><span class="faint">loading…</span></div>`;
 
   const labels = { ownership: 'Ownership', upstream: 'Upstream', downstream: 'Downstream', logistics: 'Logistics', partner: 'Partner / JV' };
