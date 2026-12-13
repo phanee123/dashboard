@@ -397,7 +397,15 @@ function layoutPositions(nodeIds, rank, tier, nodeBox) {
   Object.entries(groups).forEach(([key, ids]) => {
     const [r, t] = key.split('|').map(Number);
     ids.sort((a, b) => a - b);
-    const horizontal = t !== 0; // ownership bands spread sideways; rank lanes spread up/down
+    // Only the ownership spine itself (rank 0, i.e. nothing has displaced
+    // it sideways along the supply-chain axis yet) spreads sideways. A
+    // node can carry a non-zero rank *and* a non-zero tier at once - e.g.
+    // Suzuki Motor Corp owns Maruti Suzuki, a rank+1 customer, so Suzuki
+    // inherits rank+1 and sits one tier above it, not back at rank 0 -
+    // and that still needs to stack like an ordinary lane, just shifted
+    // up by a tier, or it silently collapses onto whatever else is sitting
+    // at rank 0 for that tier.
+    const horizontal = t !== 0 && r === 0;
     const maxPer = horizontal ? MAX_IN_BAND : MAX_IN_LANE;
     const n = ids.length;
     const cols = Math.max(1, Math.ceil(n / maxPer));
@@ -449,12 +457,17 @@ function layoutPositions(nodeIds, rank, tier, nodeBox) {
   // right edge, regardless of how tall either one's content turns out to be.
   const xHalf = {}, yHalf = {};
   Object.values(info).forEach(g => {
-    if (g.t === 0) {
-      xHalf[g.r] = Math.max(xHalf[g.r] || 0, g.halfAcross);
-      yHalf[0] = Math.max(yHalf[0] || 0, g.halfAlong);
-    } else {
+    const isSpine = g.t !== 0 && g.r === 0;
+    if (isSpine) {
       xHalf[0] = Math.max(xHalf[0] || 0, g.halfAlong);
       yHalf[g.t] = Math.max(yHalf[g.t] || 0, g.halfAcross);
+    } else {
+      // Every other cell - an ordinary rank==0 lane item, or a rank!=0
+      // item that also carries a tier - needs its rank's column wide
+      // enough for it, and its tier's row tall enough for it, same as
+      // any other lane member.
+      xHalf[g.r] = Math.max(xHalf[g.r] || 0, g.halfAcross);
+      yHalf[g.t] = Math.max(yHalf[g.t] || 0, g.halfAlong);
     }
   });
 
@@ -485,11 +498,16 @@ function layoutPositions(nodeIds, rank, tier, nodeBox) {
   const pos = {};
   Object.entries(groups).forEach(([key, ids]) => {
     const [r, t] = key.split('|').map(Number);
+    const isSpine = t !== 0 && r === 0;
     ids.forEach(id => {
       const { along, across } = local[id];
-      pos[id] = (t === 0)
-        ? { x: rankX[r] + across, y: along }
-        : { x: along, y: -tierY[t] + across };
+      // Both branches place every node at its rank's x *and* its tier's
+      // y - rankX[0] and tierY[0] are always 0, so this still reduces to
+      // the plain lane/spine behaviour when r or t is 0; it only changes
+      // anything for a node that has both a non-zero rank and tier.
+      pos[id] = isSpine
+        ? { x: rankX[0] + along, y: -tierY[t] + across }
+        : { x: rankX[r] + across, y: -tierY[t] + along };
     });
   });
   return pos;
