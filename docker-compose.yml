@@ -48,6 +48,7 @@ services:
              python manage.py seed_edge_quantities &&
              python manage.py seed_possible_customers &&
              python manage.py seed_competitors &&
+             python manage.py seed_metals_subsectors &&
              python manage.py runserver 0.0.0.0:8000"
 
 volumes:
