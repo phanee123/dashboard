@@ -173,6 +173,7 @@
     <h1>{{ company.name|default:"No company found — run the seed command" }}</h1>
     <span class="tag">{% if company.ticker_nse %}NSE: {{ company.ticker_nse }}{% endif %}{% if company.ticker_bse %} · BSE: {{ company.ticker_bse }}{% endif %}{% if company.sectors.exists %} · {{ company.sector_names }}{% endif %}</span>
   </div>
+  <a href="/sectors/browse/" style="color:var(--text-dim);font-size:12.5px;margin-left:24px">Browse by sector →</a>
   <div class="stats" id="header-stats"></div>
 </header>
 <div id="layout">
@@ -568,6 +569,15 @@ function render(data) {
   } else {
     notice.style.display = 'none';
   }
+
+  // n.is_focus_company is a DB-level "the one globally special company"
+  // flag (originally always Tata Steel, back when only Tata Steel's page
+  // ever existed). Now that any company's own network can be the page's
+  // subject (the "Open <company>'s own network" link, the search box's
+  // Enter-to-navigate), the star/sizing/tag logic below needs to track
+  // *this page's* subject - data.focus_company_id - instead, so it's
+  // overridden here, once, for every node this render() call touches.
+  data.nodes.forEach(n => { n.is_focus_company = (n.id === data.focus_company_id); });
 
   const focusNode = data.nodes.find(n => n.is_focus_company);
   const focusShort = focusNode ? (focusNode.short_name || focusNode.name) : 'this company';

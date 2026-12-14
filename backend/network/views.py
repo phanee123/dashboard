@@ -22,6 +22,17 @@ def graph_page(request, company_id=None):
     return render(request, "network/graph.html", {"company": company})
 
 
+def sector_page(request, sector_id=None):
+    """Renders the sector browse page: top-level sectors with no id, a
+    sector's children if it has any (Metals -> Copper/Iron & Steel/
+    Aluminium), or a sector's companies if it's a leaf - so browsing by
+    sector always ends at a company list, never a second graph type, and
+    every company there links into its own existing network page.
+    """
+    sector = get_object_or_404(Sector, pk=sector_id) if sector_id is not None else None
+    return render(request, "network/sectors.html", {"sector": sector})
+
+
 class SectorViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Sector.objects.all()
     serializer_class = SectorSerializer

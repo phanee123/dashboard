@@ -1,7 +1,16 @@
 from django.db.models import Q
 from rest_framework import serializers
 
-from .models import BoardRole, Company, CreditRating, Evidence, MetricObservation, RelationshipEdge, Sector
+from .models import (
+    BoardRole,
+    Company,
+    CreditRating,
+    Evidence,
+    MarketCapCategory,
+    MetricObservation,
+    RelationshipEdge,
+    Sector,
+)
 
 
 class SectorSerializer(serializers.ModelSerializer):
@@ -34,7 +43,10 @@ class CompanyNodeSerializer(serializers.ModelSerializer):
     """Lightweight representation used inside the network graph payload."""
 
     sectors = serializers.SerializerMethodField()
+    sector_ids = serializers.SerializerMethodField()
     company_type_display = serializers.CharField(source="get_company_type_display", read_only=True)
+    is_listed = serializers.ReadOnlyField()  # a plain Company.is_listed @property, not a model field
+    has_market_cap_category = serializers.SerializerMethodField()
 
     class Meta:
         model = Company
@@ -47,6 +59,11 @@ class CompanyNodeSerializer(serializers.ModelSerializer):
             "country",
             "headquarters",
             "sectors",
+            "sector_ids",
+            "ticker_nse",
+            "ticker_bse",
+            "is_listed",
+            "has_market_cap_category",
             "website",
             "is_focus_company",
         ]
@@ -56,6 +73,16 @@ class CompanyNodeSerializer(serializers.ModelSerializer):
         # a major producer in both Copper and Aluminium), so this is always
         # a list, even when it only has one.
         return [s.name for s in obj.sectors.all()]
+
+    def get_sector_ids(self, obj):
+        return [s.id for s in obj.sectors.all()]
+
+    def get_has_market_cap_category(self, obj):
+        # Cheap enough to check in a list view without an N+1 per-company
+        # detail fetch - lets the sector-browse page tell apart "listed but
+        # not yet researched" from "actually classified", once any
+        # MarketCapCategory rows exist (none do yet).
+        return obj.market_cap_categories.exists()
 
 
 class BoardRoleSerializer(serializers.ModelSerializer):
@@ -123,6 +150,23 @@ class CreditRatingSerializer(serializers.ModelSerializer):
         ]
 
 
+class MarketCapCategorySerializer(serializers.ModelSerializer):
+    category_display = serializers.CharField(source="get_category_display", read_only=True)
+
+    class Meta:
+        model = MarketCapCategory
+        fields = [
+            "id",
+            "category",
+            "category_display",
+            "rank",
+            "effective_date",
+            "source_name",
+            "source_url",
+            "notes",
+        ]
+
+
 class PeerSummarySerializer(serializers.ModelSerializer):
     """Lightweight comparison row for 'other companies in this sector' - not
     the full detail payload, just enough to put side by side. This is what
@@ -166,12 +210,13 @@ class CompanyDetailSerializer(CompanyNodeSerializer):
     metrics = MetricObservationSerializer(many=True, read_only=True)
     board_roles = serializers.SerializerMethodField()
     credit_ratings = serializers.SerializerMethodField()
+    market_cap_categories = serializers.SerializerMethodField()
     peers = serializers.SerializerMethodField()
 
     class Meta(CompanyNodeSerializer.Meta):
         fields = CompanyNodeSerializer.Meta.fields + [
-            "ticker_bse", "ticker_nse", "isin", "cin", "lei", "description", "metrics", "board_roles",
-            "credit_ratings", "peers",
+            "isin", "cin", "lei", "description", "metrics", "board_roles",
+            "credit_ratings", "market_cap_categories", "peers",
         ]
 
     def get_board_roles(self, obj):
@@ -181,6 +226,10 @@ class CompanyDetailSerializer(CompanyNodeSerializer):
     def get_credit_ratings(self, obj):
         ratings = obj.credit_ratings.order_by("agency", "-rating_date")
         return CreditRatingSerializer(ratings, many=True).data
+
+    def get_market_cap_categories(self, obj):
+        categories = obj.market_cap_categories.order_by("-effective_date")
+        return MarketCapCategorySerializer(categories, many=True).data
 
     def get_peers(self, obj):
         sector_ids = list(obj.sectors.values_list("id", flat=True))

@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Browse by sector</title>
+<style>
+  :root {
+    --bg: #0a0e13; --panel: #11161d; --panel-raised: #161c25;
+    --border: #232b36; --border-soft: #1b222c;
+    --text: #e8edf2; --text-dim: #8b98a8; --text-faint: #5b6675;
+    --accent: #e0b34a; --radius: 8px; --radius-sm: 5px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg); color: var(--text); font-size: 13px; line-height: 1.5;
+  }
+  a { color: #7bb8e8; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  header {
+    display: flex; align-items: center; gap: 16px; padding: 0 20px;
+    background: var(--panel); border-bottom: 1px solid var(--border); height: 58px;
+  }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  header .back-link { margin-left: auto; font-size: 12.5px; color: var(--text-dim); }
+
+  main { max-width: 960px; margin: 0 auto; padding: 28px 20px 60px; }
+
+  .breadcrumb { font-size: 12.5px; color: var(--text-faint); margin-bottom: 18px; }
+  .breadcrumb a { color: var(--text-dim); }
+  .breadcrumb .sep { margin: 0 6px; }
+  .breadcrumb .current { color: var(--text); font-weight: 600; }
+
+  .page-title { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  .page-subline { color: var(--text-dim); font-size: 13px; margin-bottom: 22px; }
+
+  .tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+  .tile {
+    display: block; background: var(--panel-raised); border: 1px solid var(--border-soft);
+    border-radius: var(--radius); padding: 18px; transition: border-color .15s;
+  }
+  .tile:hover { border-color: var(--accent); text-decoration: none; }
+  .tile .tile-name { font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+  .tile .tile-count { font-size: 12px; color: var(--text-faint); }
+
+  table.company-list { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.company-list th {
+    text-align: left; color: var(--text-faint); font-weight: 500; padding: 8px 10px;
+    font-size: 10.5px; text-transform: uppercase; letter-spacing: .03em;
+    border-bottom: 1px solid var(--border);
+  }
+  table.company-list td { padding: 10px; border-bottom: 1px solid var(--border-soft); vertical-align: top; }
+  table.company-list tr:last-child td { border-bottom: none; }
+  table.company-list .co-name { font-weight: 600; }
+  table.company-list .co-sub { color: var(--text-dim); font-size: 11.5px; margin-top: 2px; }
+  .cap-badge {
+    display: inline-block; font-size: 10.5px; padding: 2px 8px; border-radius: 999px; font-weight: 600;
+  }
+  .cap-na { color: var(--text-faint); background: rgba(139,152,168,.08); }
+  .cap-pending { color: #e8c988; background: rgba(209,166,63,.1); }
+  .faint { color: var(--text-faint); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Browse by sector</h1>
+  <a class="back-link" href="/">← Back to Tata Steel's network</a>
+</header>
+<main>
+  <div class="breadcrumb" id="breadcrumb"></div>
+  <h2 class="page-title" id="page-title">Loading…</h2>
+  <p class="page-subline" id="page-subline"></p>
+  <div id="content"></div>
+</main>
+
+<script>
+const SECTOR_ID = {{ sector.id|default:"null" }};
+
+function fmtMetric(m) {
+  if (!m) return '<span class="faint">—</span>';
+  return `${m.value} ${m.unit}`;
+}
+
+// A company's cap-tier status has two honestly different "nothing to
+// show" reasons, not one blank: not an independently listed company at
+// all, vs listed but not yet researched. See Company.is_listed.
+function capBadge(c) {
+  if (!c.is_listed) return '<span class="cap-badge cap-na">not applicable</span>';
+  if (!c.has_market_cap_category) return '<span class="cap-badge cap-pending">not yet classified</span>';
+  return '<span class="cap-badge cap-pending">classified (see profile)</span>';
+}
+
+Promise.all([
+  fetch('/api/sectors/').then(r => r.json()),
+  fetch('/api/companies/').then(r => r.json()),
+]).then(([sectors, companies]) => {
+  const byId = {};
+  sectors.forEach(s => { byId[s.id] = s; });
+
+  const breadcrumbEl = document.getElementById('breadcrumb');
+  const titleEl = document.getElementById('page-title');
+  const sublineEl = document.getElementById('page-subline');
+  const contentEl = document.getElementById('content');
+
+  // Breadcrumb: walk up the parent chain from the current sector to the root.
+  const trail = [];
+  let cur = SECTOR_ID != null ? byId[SECTOR_ID] : null;
+  while (cur) { trail.unshift(cur); cur = cur.parent != null ? byId[cur.parent] : null; }
+  let crumbHtml = '<a href="/sectors/browse/">All sectors</a>';
+  trail.forEach((s, i) => {
+    crumbHtml += '<span class="sep">/</span>';
+    crumbHtml += (i === trail.length - 1) ? `<span class="current">${s.name}</span>` : `<a href="/sectors/browse/${s.id}/">${s.name}</a>`;
+  });
+  breadcrumbEl.innerHTML = crumbHtml;
+
+  const children = sectors.filter(s => (SECTOR_ID == null ? s.parent == null : s.parent === SECTOR_ID));
+
+  if (children.length) {
+    // Branch: show sub-sectors as tiles. Company count per tile counts
+    // every company tagged with that sector OR any of ITS descendants,
+    // so "Metals" shows everyone under Copper/Iron & Steel/Aluminium too.
+    titleEl.textContent = SECTOR_ID == null ? 'All sectors' : trail[trail.length - 1].name;
+    sublineEl.textContent = 'Pick a sub-sector to see which companies are in it.';
+
+    function descendantIds(sectorId) {
+      const ids = [sectorId];
+      sectors.filter(s => s.parent === sectorId).forEach(s => ids.push(...descendantIds(s.id)));
+      return ids;
+    }
+
+    let html = '<div class="tile-grid">';
+    children.sort((a, b) => a.name.localeCompare(b.name)).forEach(s => {
+      const ids = new Set(descendantIds(s.id));
+      const count = companies.filter(c => c.sector_ids.some(id => ids.has(id))).length;
+      html += `<a class="tile" href="/sectors/browse/${s.id}/">
+        <div class="tile-name">${s.name}</div>
+        <div class="tile-count">${count} ${count === 1 ? 'company' : 'companies'}</div>
+      </a>`;
+    });
+    html += '</div>';
+    contentEl.innerHTML = html;
+  } else if (SECTOR_ID != null) {
+    // Leaf: list the companies tagged with this specific sector. A
+    // company list, not a merged graph - clicking one goes to its own
+    // existing network page instead of inventing a second graph type.
+    const sector = byId[SECTOR_ID];
+    titleEl.textContent = sector.name;
+    sublineEl.textContent = sector.description || '';
+
+    const inSector = companies.filter(c => c.sector_ids.includes(SECTOR_ID))
+      .sort((a, b) => (a.short_name || a.name).localeCompare(b.short_name || b.name));
+
+    if (!inSector.length) {
+      contentEl.innerHTML = '<p class="faint">No companies tagged with this sector yet.</p>';
+    } else {
+      let html = `<table class="company-list"><tr>
+        <th>Company</th><th>Type</th><th>Ticker</th><th>Market-cap tier</th><th></th>
+      </tr>`;
+      inSector.forEach(c => {
+        html += `<tr>
+          <td><div class="co-name">${c.short_name || c.name}</div>
+              ${c.sectors.length > 1 ? `<div class="co-sub">Also in: ${c.sectors.filter(s => s !== sector.name).join(', ')}</div>` : ''}
+              ${c.country ? `<div class="co-sub">${c.country}${c.headquarters ? ' · ' + c.headquarters : ''}</div>` : ''}</td>
+          <td>${c.company_type_display}</td>
+          <td>${c.ticker_nse || c.ticker_bse || '<span class="faint">—</span>'}</td>
+          <td>${capBadge(c)}</td>
+          <td><a href="/companies/${c.id}/graph/">Open network →</a></td>
+        </tr>`;
+      });
+      html += '</table>';
+      contentEl.innerHTML = html;
+    }
+  } else {
+    contentEl.innerHTML = '<p class="faint">No sectors yet.</p>';
+  }
+});
+</script>
+</body>
+</html>
