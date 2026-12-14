@@ -236,7 +236,7 @@ class CompanyDetailSerializer(CompanyNodeSerializer):
         if not sector_ids:
             return []
         # A subsidiary/parent isn't a competitor to benchmark against, even if it shares a
-        # sector - exclude anything directly linked to this company by an ownership edge
+        # sector - exclude anything directly linked to THIS company by an ownership edge
         # (e.g. Tata Steel's own UK/Netherlands/Thailand/NINL units shouldn't appear as Tata
         # Steel's own "peers").
         ownership_edges = RelationshipEdge.objects.filter(
@@ -247,13 +247,19 @@ class CompanyDetailSerializer(CompanyNodeSerializer):
             linked_ids.add(edge.from_company_id)
             linked_ids.add(edge.to_company_id)
         linked_ids.discard(obj.id)
-        # Sharing *any* sector is enough to be a peer (Hindalco would be a peer of both an
-        # aluminium company and a copper company), distinct() because a company could
-        # otherwise appear once per shared sector.
+        # That check alone isn't enough once more than one company shares a sector: Tata
+        # Steel's own captive units (company_type='subsidiary') carry the Iron & Steel
+        # Manufacturing sector tag too, and the ownership-link check above only excludes
+        # them when viewing TATA STEEL itself - viewed from JSW Steel, nothing links JSW
+        # Steel to "Tata Steel Thailand" directly, so it passed straight through and showed
+        # up as one of JSW Steel's "peers". A captive subsidiary has no independent
+        # competing identity regardless of whose subsidiary it is, so exclude the
+        # company_type outright rather than only its link to the one company being viewed.
         peers = (
             Company.objects.filter(sectors__id__in=sector_ids)
             .exclude(id=obj.id)
             .exclude(id__in=linked_ids)
+            .exclude(company_type="subsidiary")
             .distinct()
         )
         return PeerSummarySerializer(peers, many=True).data
