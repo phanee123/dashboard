@@ -50,6 +50,7 @@ services:
              python manage.py seed_competitors &&
              python manage.py seed_metals_subsectors &&
              python manage.py seed_market_cap_categories &&
+             python manage.py seed_jsw_steel_depth &&
              python manage.py runserver 0.0.0.0:8000"
 
 volumes:
