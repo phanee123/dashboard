@@ -800,6 +800,28 @@ function ratingsBody(detail) {
   return html;
 }
 
+function marketCapTierBody(detail) {
+  // Same honest three-state treatment as the sector-browse page: a blank
+  // here has two different reasons, and they get different wording.
+  if (!detail.is_listed) {
+    return '<p class="faint">Not applicable - not an independently listed company (no NSE/BSE ticker).</p>';
+  }
+  const categories = detail.market_cap_categories || [];
+  if (!categories.length) {
+    return '<p class="faint">Listed, but not yet researched against AMFI\'s large/mid/small-cap list.</p>';
+  }
+  let html = '';
+  categories.forEach(c => {
+    html += `<div class="rel">
+      <div class="rel-head"><b>${c.category_display}</b>${c.rank ? `<span class="rel-type">rank ${c.rank}</span>` : ''}</div>
+      <div class="faint">${c.effective_date ? 'as of ' + c.effective_date : ''}${c.source_name ? ' · ' + c.source_name : ''}</div>
+      ${c.notes ? `<div class="muted" style="margin-top:3px;font-size:11.5px">${c.notes}</div>` : ''}
+      ${c.source_url ? `<div style="margin-top:3px"><a href="${c.source_url}" target="_blank" rel="noopener" class="faint">source ↗</a></div>` : ''}
+    </div>`;
+  });
+  return html;
+}
+
 function rolesBody(detail) {
   const roles = (detail.board_roles || []).filter(r => r.is_current);
   if (!roles.length) return '<p class="faint">No current directors / KMP recorded.</p>';
@@ -856,6 +878,7 @@ function showNodePanel(n, data) {
       section('Peers in this sector', peersBody(detail), (detail.peers || []).length, false) +
       section('Financials', metricsBody(detail), (detail.metrics || []).length, false) +
       section('Credit ratings', ratingsBody(detail), (detail.credit_ratings || []).length, false) +
+      section('Market-cap tier', marketCapTierBody(detail), (detail.market_cap_categories || []).length, false) +
       section('Leadership', rolesBody(detail), (detail.board_roles || []).filter(r => r.is_current).length, false);
   });
 }
