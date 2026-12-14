@@ -89,9 +89,12 @@ class NetworkApiTests(TestCase):
 class PeerComparisonTests(TestCase):
     def setUp(self):
         self.sector = Sector.objects.create(name="Iron & Steel Manufacturing", code="2410")
-        self.tata_steel = Company.objects.create(name="Tata Steel Limited", sector=self.sector)
-        self.competitor = Company.objects.create(name="JSW Steel Limited", sector=self.sector)
-        self.subsidiary = Company.objects.create(name="Tata Steel UK Limited", sector=self.sector)
+        self.tata_steel = Company.objects.create(name="Tata Steel Limited")
+        self.tata_steel.sectors.set([self.sector])
+        self.competitor = Company.objects.create(name="JSW Steel Limited")
+        self.competitor.sectors.set([self.sector])
+        self.subsidiary = Company.objects.create(name="Tata Steel UK Limited")
+        self.subsidiary.sectors.set([self.sector])
         RelationshipEdge.objects.create(
             from_company=self.tata_steel, to_company=self.subsidiary, direction="ownership",
             relationship_type="parent_of", verification_status="verified", confidence_score=90,

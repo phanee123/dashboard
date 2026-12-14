@@ -484,10 +484,10 @@ class Command(BaseCommand):
         for key, fields in dict(COMPANIES).items():
             fields = dict(fields)
             sector_key = fields.pop("sector", None)
-            if sector_key:
-                fields["sector"] = sector_objs[sector_key]
             obj, created = Company.objects.update_or_create(name=fields["name"], defaults=fields)
             company_objs[key] = obj
+            if sector_key:
+                obj.sectors.set([sector_objs[sector_key]])
         self.stdout.write(self.style.SUCCESS(f"Companies ready: {len(company_objs)}"))
 
         metric_count = 0

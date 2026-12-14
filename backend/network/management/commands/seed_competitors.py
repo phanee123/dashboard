@@ -147,9 +147,9 @@ class Command(BaseCommand):
         company_objs = {"nippon_steel_existing": nippon_steel}
         for key, fields in NEW_COMPANIES.items():
             fields = dict(fields)
-            fields["sector"] = iron_steel_sector
             obj, _ = Company.objects.update_or_create(name=fields["name"], defaults=fields)
             company_objs[key] = obj
+            obj.sectors.set([iron_steel_sector])
         self.stdout.write(self.style.SUCCESS(f"Competitor companies ready: {len(NEW_COMPANIES)}"))
 
         metric_count = 0

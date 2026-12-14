@@ -233,10 +233,10 @@ class Command(BaseCommand):
         for key, fields in NEW_COMPANIES.items():
             fields = dict(fields)
             sector_key = fields.pop("sector", None)
-            if sector_key:
-                fields["sector"] = sector_objs[sector_key]
             obj, _ = Company.objects.update_or_create(name=fields["name"], defaults=fields)
             company_objs[key] = obj
+            if sector_key:
+                obj.sectors.set([sector_objs[sector_key]])
         self.stdout.write(self.style.SUCCESS(f"Sectors ready: {len(sector_objs)}; companies ready: {len(company_objs)}"))
 
         def write_edge(from_key, to_key, direction, relationship_type, defaults, evidence_list):

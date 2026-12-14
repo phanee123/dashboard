@@ -10,7 +10,11 @@ distinguish what is publicly verified from what is merely plausible.
                       Evidence (1..n sources)
 
     Company ---- MetricObservation (revenue/employees/market cap/... over time)
-    Company ---- Sector (its own primary industry classification, optional)
+    Company ---- Sector (many-to-many, via SectorMembership - a company can
+                          genuinely operate in more than one, e.g. Hindalco
+                          is a major producer in both Copper and Aluminium)
+    Sector  ---- parent Sector (e.g. Metals -> Copper / Iron & Steel / Aluminium)
+    Company ---- MarketCapCategory (SEBI/AMFI's large/mid/small-cap list, dated)
 """
 
 from django.db import models
@@ -18,12 +22,20 @@ from django.db import models
 
 class Sector(models.Model):
     """An industry classification, e.g. ISIC Rev.4 2410 'Manufacture of basic
-    iron and steel'. Deliberately simple for v1: one code per sector row.
-    Multiple companies can share a sector - that's how the "peers" feature
-    (CompanyDetailSerializer.get_peers) finds comparable companies.
+    iron and steel'. `parent` makes this a browsable hierarchy (Metals ->
+    Copper / Iron & Steel / Aluminium) without a fixed depth - a sector with
+    children is a browsing node; a sector with none is a leaf you can list
+    companies for. Multiple companies can share a (leaf) sector - that's how
+    the "peers" feature (CompanyDetailSerializer.get_peers) finds comparable
+    companies.
     """
 
     name = models.CharField(max_length=200, unique=True)
+    parent = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="children",
+        help_text="e.g. 'Copper' and 'Iron & Steel Manufacturing' both have parent 'Metals'. "
+        "Leave blank for a top-level sector.",
+    )
     classification_system = models.CharField(
         max_length=50,
         default="ISIC Rev.4",
@@ -69,8 +81,11 @@ class Company(models.Model):
     short_name = models.CharField(max_length=100, blank=True)
     country = models.CharField(max_length=100, blank=True)
     headquarters = models.CharField(max_length=255, blank=True)
-    sector = models.ForeignKey(
-        Sector, null=True, blank=True, on_delete=models.SET_NULL, related_name="companies"
+    sectors = models.ManyToManyField(
+        Sector, through="SectorMembership", related_name="companies", blank=True,
+        help_text="A company can genuinely sit in more than one sector (Hindalco is a major "
+        "producer in both Copper and Aluminium) - see SectorMembership for how much of its "
+        "business each one represents, once that figure is actually sourced.",
     )
     company_type = models.CharField(max_length=30, choices=COMPANY_TYPE_CHOICES, default="other")
 
@@ -104,6 +119,88 @@ class Company(models.Model):
 
     def __str__(self):
         return self.name
+
+    @property
+    def sector_names(self):
+        """Comma-joined sector names, for places (templates, admin list
+        columns) that just want something to print - use `.sectors.all()`
+        directly wherever the distinction between sectors actually matters.
+        """
+        return ", ".join(s.name for s in self.sectors.all())
+
+
+class SectorMembership(models.Model):
+    """One company's membership in one sector - an explicit through-model
+    rather than a bare many-to-many, specifically so a company that
+    genuinely operates in more than one sector can be tagged in both,
+    equally, and a revenue/output split between them can be added later
+    (`revenue_contribution_percent`) without a second migration once that
+    figure is actually sourced - e.g. Hindalco's segment-reporting split
+    between its Aluminium and Copper businesses.
+    """
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="sector_memberships")
+    sector = models.ForeignKey(Sector, on_delete=models.CASCADE, related_name="sector_memberships")
+    revenue_contribution_percent = models.DecimalField(
+        max_digits=5, decimal_places=2, null=True, blank=True,
+        help_text="% of this company's revenue/output from this sector's business line, where "
+        "publicly disclosed (e.g. segment reporting). Leave blank rather than estimate.",
+    )
+    notes = models.TextField(blank=True)
+    source_url = models.URLField(max_length=500, blank=True)
+
+    class Meta:
+        ordering = ["company__name", "sector__name"]
+        constraints = [
+            models.UniqueConstraint(fields=["company", "sector"], name="unique_company_sector"),
+        ]
+        verbose_name_plural = "Sector memberships"
+
+    def __str__(self):
+        pct = f" ({self.revenue_contribution_percent}%)" if self.revenue_contribution_percent is not None else ""
+        return f"{self.company} - {self.sector}{pct}"
+
+
+class MarketCapCategory(models.Model):
+    """SEBI's large/mid/small-cap classification (in force since a October
+    2017 circular, republished by AMFI roughly every 6 months) is a RANK
+    among *every* listed company - top 100 by 6-month average market cap is
+    Large Cap, 101st-250th is Mid Cap, 251st onward is Small Cap - not a
+    rupee threshold this project could compute on its own from the handful
+    of companies it tracks. So this records the actual *published*
+    classification for one company as of one list, with its own citation,
+    the same pattern as CreditRating (and for the same reason: the list is
+    re-issued periodically, and a company moving tiers is itself a real,
+    dated fact worth keeping rather than overwriting).
+
+    Only applies to listed public companies - leave unset for facilities,
+    subsidiaries, foreign private entities, and aggregate market segments.
+    """
+
+    CATEGORY_CHOICES = [
+        ("large_cap", "Large Cap (top 100 by market cap)"),
+        ("mid_cap", "Mid Cap (ranked 101st-250th)"),
+        ("small_cap", "Small Cap (ranked 251st onward)"),
+    ]
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="market_cap_categories")
+    category = models.CharField(max_length=20, choices=CATEGORY_CHOICES)
+    rank = models.PositiveIntegerField(null=True, blank=True, help_text="Exact rank in the list, if stated.")
+    effective_date = models.DateField(
+        null=True, blank=True,
+        help_text="Start date of the AMFI list period this classification is from (republished "
+        "roughly twice a year).",
+    )
+    source_name = models.CharField(max_length=255, blank=True)
+    source_url = models.URLField(max_length=500, blank=True)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-effective_date"]
+        verbose_name_plural = "Market cap categories"
+
+    def __str__(self):
+        return f"{self.company} - {self.get_category_display()} (as of {self.effective_date or 'n/a'})"
 
 
 class MetricObservation(models.Model):

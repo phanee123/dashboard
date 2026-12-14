@@ -7,7 +7,7 @@ from .models import BoardRole, Company, CreditRating, Evidence, MetricObservatio
 class SectorSerializer(serializers.ModelSerializer):
     class Meta:
         model = Sector
-        fields = ["id", "name", "classification_system", "code", "description"]
+        fields = ["id", "name", "parent", "classification_system", "code", "description"]
 
 
 class MetricObservationSerializer(serializers.ModelSerializer):
@@ -33,7 +33,7 @@ class MetricObservationSerializer(serializers.ModelSerializer):
 class CompanyNodeSerializer(serializers.ModelSerializer):
     """Lightweight representation used inside the network graph payload."""
 
-    sector = serializers.CharField(source="sector.name", default=None, read_only=True)
+    sectors = serializers.SerializerMethodField()
     company_type_display = serializers.CharField(source="get_company_type_display", read_only=True)
 
     class Meta:
@@ -46,10 +46,16 @@ class CompanyNodeSerializer(serializers.ModelSerializer):
             "company_type_display",
             "country",
             "headquarters",
-            "sector",
+            "sectors",
             "website",
             "is_focus_company",
         ]
+
+    def get_sectors(self, obj):
+        # A company can genuinely sit in more than one sector (Hindalco is
+        # a major producer in both Copper and Aluminium), so this is always
+        # a list, even when it only has one.
+        return [s.name for s in obj.sectors.all()]
 
 
 class BoardRoleSerializer(serializers.ModelSerializer):
@@ -177,10 +183,11 @@ class CompanyDetailSerializer(CompanyNodeSerializer):
         return CreditRatingSerializer(ratings, many=True).data
 
     def get_peers(self, obj):
-        if not obj.sector_id:
+        sector_ids = list(obj.sectors.values_list("id", flat=True))
+        if not sector_ids:
             return []
-        # A subsidiary/parent isn't a competitor to benchmark against, even if it shares the
-        # same sector - exclude anything directly linked to this company by an ownership edge
+        # A subsidiary/parent isn't a competitor to benchmark against, even if it shares a
+        # sector - exclude anything directly linked to this company by an ownership edge
         # (e.g. Tata Steel's own UK/Netherlands/Thailand/NINL units shouldn't appear as Tata
         # Steel's own "peers").
         ownership_edges = RelationshipEdge.objects.filter(
@@ -191,7 +198,15 @@ class CompanyDetailSerializer(CompanyNodeSerializer):
             linked_ids.add(edge.from_company_id)
             linked_ids.add(edge.to_company_id)
         linked_ids.discard(obj.id)
-        peers = Company.objects.filter(sector_id=obj.sector_id).exclude(id=obj.id).exclude(id__in=linked_ids)
+        # Sharing *any* sector is enough to be a peer (Hindalco would be a peer of both an
+        # aluminium company and a copper company), distinct() because a company could
+        # otherwise appear once per shared sector.
+        peers = (
+            Company.objects.filter(sectors__id__in=sector_ids)
+            .exclude(id=obj.id)
+            .exclude(id__in=linked_ids)
+            .distinct()
+        )
         return PeerSummarySerializer(peers, many=True).data
 
 

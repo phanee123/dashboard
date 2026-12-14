@@ -1,6 +1,17 @@
 from django.contrib import admin
 
-from .models import BoardRole, Company, CreditRating, Evidence, MetricObservation, Person, RelationshipEdge, Sector
+from .models import (
+    BoardRole,
+    Company,
+    CreditRating,
+    Evidence,
+    MarketCapCategory,
+    MetricObservation,
+    Person,
+    RelationshipEdge,
+    Sector,
+    SectorMembership,
+)
 
 
 class EvidenceInline(admin.TabularInline):
@@ -28,18 +39,42 @@ class CreditRatingInline(admin.TabularInline):
     fields = ("agency", "rating_type", "grade", "outlook", "rating_date", "previous_grade", "source_url")
 
 
+class SectorMembershipInline(admin.TabularInline):
+    """A plain M2M widget can't carry revenue_contribution_percent/notes/
+    source_url, so membership is edited here instead - this is also how a
+    company gets tagged into more than one sector (e.g. Hindalco into both
+    Copper and Aluminium)."""
+
+    model = SectorMembership
+    extra = 0
+    fields = ("sector", "revenue_contribution_percent", "notes", "source_url")
+    autocomplete_fields = ("sector",)
+
+
+class MarketCapCategoryInline(admin.TabularInline):
+    model = MarketCapCategory
+    extra = 0
+    fields = ("category", "rank", "effective_date", "source_name", "source_url")
+
+
 @admin.register(Sector)
 class SectorAdmin(admin.ModelAdmin):
-    list_display = ("name", "classification_system", "code")
+    list_display = ("name", "parent", "classification_system", "code")
+    list_filter = ("parent",)
     search_fields = ("name", "code")
+    autocomplete_fields = ("parent",)
 
 
 @admin.register(Company)
 class CompanyAdmin(admin.ModelAdmin):
-    list_display = ("name", "company_type", "country", "sector", "cin", "is_focus_company")
-    list_filter = ("company_type", "country", "sector", "is_focus_company")
+    list_display = ("name", "company_type", "country", "sector_names", "cin", "is_focus_company")
+    list_filter = ("company_type", "country", "sectors", "is_focus_company")
     search_fields = ("name", "short_name", "ticker_bse", "ticker_nse", "isin", "cin", "lei")
-    inlines = [MetricObservationInline, BoardRoleInline, CreditRatingInline]
+    inlines = [SectorMembershipInline, MetricObservationInline, MarketCapCategoryInline, BoardRoleInline, CreditRatingInline]
+
+    @admin.display(description="Sector(s)")
+    def sector_names(self, obj):
+        return obj.sector_names or "-"
 
 
 @admin.register(RelationshipEdge)
@@ -89,3 +124,19 @@ class CreditRatingAdmin(admin.ModelAdmin):
     list_filter = ("agency", "outlook")
     search_fields = ("company__name", "grade", "rating_type")
     autocomplete_fields = ("company",)
+
+
+@admin.register(MarketCapCategory)
+class MarketCapCategoryAdmin(admin.ModelAdmin):
+    list_display = ("company", "category", "rank", "effective_date")
+    list_filter = ("category",)
+    search_fields = ("company__name",)
+    autocomplete_fields = ("company",)
+
+
+@admin.register(SectorMembership)
+class SectorMembershipAdmin(admin.ModelAdmin):
+    list_display = ("company", "sector", "revenue_contribution_percent")
+    list_filter = ("sector",)
+    search_fields = ("company__name", "sector__name")
+    autocomplete_fields = ("company", "sector")

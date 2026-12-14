@@ -77,6 +77,11 @@
   }
   .tb-btn:hover { color: var(--text); border-color: #3a4454; }
   .tb-label { color: var(--text-faint); font-size: 11px; margin-right: 2px; }
+  #truncation-notice {
+    position: absolute; top: 56px; left: 12px; z-index: 5; max-width: 320px;
+    background: rgba(209,166,63,.12); border: 1px solid rgba(209,166,63,.35);
+    border-radius: var(--radius-sm); padding: 6px 10px; font-size: 11.5px; color: #e8c988;
+  }
 
   /* ---------- Side panel ---------- */
   #side {
@@ -166,7 +171,7 @@
 <header>
   <div class="identity">
     <h1>{{ company.name|default:"No company found — run the seed command" }}</h1>
-    <span class="tag">{% if company.ticker_nse %}NSE: {{ company.ticker_nse }}{% endif %}{% if company.ticker_bse %} · BSE: {{ company.ticker_bse }}{% endif %}{% if company.sector %} · {{ company.sector.name }}{% endif %}</span>
+    <span class="tag">{% if company.ticker_nse %}NSE: {{ company.ticker_nse }}{% endif %}{% if company.ticker_bse %} · BSE: {{ company.ticker_bse }}{% endif %}{% if company.sectors.exists %} · {{ company.sector_names }}{% endif %}</span>
   </div>
   <div class="stats" id="header-stats"></div>
 </header>
@@ -190,6 +195,7 @@
       <button class="tb-btn" id="btn-zoom-in" title="Zoom in">+</button>
       <button class="tb-btn" id="btn-zoom-out" title="Zoom out">−</button>
     </div>
+    <div id="truncation-notice" style="display:none"></div>
   </div>
   <div id="side">
     <h2>How to read this graph</h2>
@@ -555,6 +561,14 @@ function buildElements(data, positions, tags, visuals) {
 let cy;
 
 function render(data) {
+  const notice = document.getElementById('truncation-notice');
+  if (data.truncated) {
+    notice.style.display = 'block';
+    notice.textContent = `Showing the ${data.nodes.length} best-evidenced of ${data.total_available} companies at this depth. Try fewer hops, or search for a specific company.`;
+  } else {
+    notice.style.display = 'none';
+  }
+
   const focusNode = data.nodes.find(n => n.is_focus_company);
   const focusShort = focusNode ? (focusNode.short_name || focusNode.name) : 'this company';
 
@@ -810,7 +824,7 @@ function showNodePanel(n, data) {
 
   let html = `<h2>${n.name}</h2>
     <div class="subline">${n.company_type_display}${n.country ? ' · ' + n.country : ''}${n.headquarters ? ' · ' + n.headquarters : ''}</div>
-    ${n.sector ? `<div class="subline">Sector: ${n.sector}</div>` : ''}
+    ${n.sectors && n.sectors.length ? `<div class="subline">Sector${n.sectors.length > 1 ? 's' : ''}: ${n.sectors.join(', ')}</div>` : ''}
     ${n.website ? `<div class="subline"><a href="${n.website}" target="_blank" rel="noopener">${n.website.replace(/^https?:\/\//, '')} ↗</a></div>` : ''}
     ${openNetworkLink}
     <div style="margin-top:12px" id="detail-extra"><span class="faint">loading…</span></div>`;

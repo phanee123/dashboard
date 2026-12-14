@@ -246,10 +246,10 @@ class Command(BaseCommand):
         for key, fields in NEW_COMPANIES.items():
             fields = dict(fields)
             sector_key = fields.pop("sector", None)
-            if sector_key == "iron_steel":
-                fields["sector"] = iron_steel_sector
             obj, _ = Company.objects.update_or_create(name=fields["name"], defaults=fields)
             company_objs[key] = obj
+            if sector_key == "iron_steel":
+                obj.sectors.set([iron_steel_sector])
         self.stdout.write(self.style.SUCCESS(f"Companies ready: {len(company_objs)}"))
 
         person_objs = {}
