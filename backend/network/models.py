@@ -128,6 +128,23 @@ class Company(models.Model):
         """
         return ", ".join(s.name for s in self.sectors.all())
 
+    @property
+    def is_listed(self):
+        """Whether a cap-tier classification could even exist for this
+        company - deliberately NOT based on company_type, because several
+        state_owned enterprises here (NMDC, SAIL, NALCO, Hindustan Copper)
+        are also independently listed, so "state-owned" doesn't mean
+        "unlisted". An actual exchange ticker is the honest signal.
+
+        Used to tell apart two different reasons a company might show no
+        market-cap category, which deserve different wording in the UI:
+        not is_listed -> "not applicable" (a mine/port/subsidiary/foreign
+        private firm/aggregate segment structurally can't have one);
+        is_listed but no MarketCapCategory row yet -> "not yet classified"
+        (a real gap in what's been researched, not a structural one).
+        """
+        return bool(self.ticker_bse or self.ticker_nse)
+
 
 class SectorMembership(models.Model):
     """One company's membership in one sector - an explicit through-model
